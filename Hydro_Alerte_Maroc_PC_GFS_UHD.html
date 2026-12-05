@@ -275,7 +275,7 @@
       </div>
 
       <div class="hidden xl:flex items-center gap-2 text-[11px] text-slate-500 flex-shrink-0">
-        <span>Modèle : <strong class="text-slate-700">Open-Meteo GFS (NOAA) — Sans CAPE</strong></span>
+        <span>Modèle : <strong class="text-slate-700">Open-Meteo GFS (NOAA) — prévision modélisée</strong></span>
         <span>•</span>
         <span id="last-update-label">Dernière MàJ : --:--</span>
       </div>
@@ -350,6 +350,15 @@
     <!-- COLONNE GAUCHE / CENTRE : CARTE WEBGIS LEAFLET -->
     <div id="sig-map-panel" class="relative w-full lg:w-[63%] xl:w-[66%] h-[55vh] lg:h-full flex-shrink-0 border-b lg:border-b-0 lg:border-r border-slate-300">
       <div id="map" class="w-full h-full"></div>
+
+      <div class="weather-layer-ui absolute top-40 sm:top-3 right-3 z-[450] bg-white/95 backdrop-blur-sm border border-slate-300 rounded-xl shadow-lg p-3 w-64">
+        <div class="text-[10px] font-bold uppercase tracking-wide text-slate-600 mb-2"><i class="fa-solid fa-cloud-rain text-blue-600 mr-1"></i>Pluie & orages sur la carte</div>
+        <label class="flex items-start gap-2 text-[11px] text-slate-700 mb-2 cursor-pointer"><input id="toggle-rain-radar" type="checkbox" class="mt-0.5" onchange="toggleRainRadar(this.checked)" /><span><strong>Radar pluie récent</strong><br><span class="text-[10px] text-slate-500">RainViewer · historique, zones radar couvertes</span></span></label>
+        <div id="rain-radar-status" class="text-[10px] text-slate-500 mb-2">Radar désactivé</div>
+        <label class="flex items-start gap-2 text-[11px] text-slate-700 mb-1 cursor-pointer"><input id="toggle-storm-forecast" type="checkbox" class="mt-0.5" onchange="toggleThunderstormForecast(this.checked)" /><span><strong>Probabilité d’orage (GFS)</strong><br><span class="text-[10px] text-slate-500">Prévision aux stations · pas une détection de foudre</span></span></label>
+        <div class="mt-2 border-t border-slate-200 pt-2 text-[9px] leading-relaxed text-slate-500">Le radar RainViewer n’est pas une prévision et sa couverture au Maroc est partielle. La couche GFS est une prévision modélisée. En mode secours, aucune de ces couches n’affiche les valeurs simulées comme météo réelle.</div>
+        <div id="storm-forecast-status" class="text-[10px] text-slate-500 mt-2">Prévision désactivée</div>
+      </div>
 
       <div class="sig-map-ui absolute top-3 left-14 z-[400] bg-white/95 backdrop-blur-sm border border-slate-300 rounded-xl shadow-lg p-2 w-64">
         <label class="block text-[10px] font-bold uppercase tracking-wide text-slate-500 mb-1" for="sig-map-search">Recherche sur la carte SIG</label>
@@ -813,6 +822,8 @@
     let map = null;
     let baseLayers = {};
     let currentBaseLayerKey = 'satellite_uhd';
+    let rainRadarLayer = null;
+    let stormForecastLayer = null;
     let sigBarrageLayer = null;
     let sigStationLayer = null;
     let sigBasinLayer = null;
@@ -920,6 +931,7 @@
       };
 
       baseLayers.satellite_uhd.addTo(map);
+      stormForecastLayer = L.layerGroup();
       L.control.scale({ metric: true, imperial: false, position: 'bottomright' }).addTo(map);
       // La carte affiche les couches SIG intégrées; les points de vigilance restent dans le tableau d'analyse.
       initSIGMapLayers();
@@ -1146,6 +1158,74 @@
      * 5. ACQUISITION DES DONNÉES HYDROMÉTÉOROLOGIQUES VIA API OPEN-METEO
      * =========================================================================
      */
+    function toggleRainRadar(enabled) {
+      const status = document.getElementById('rain-radar-status');
+      if (!enabled) {
+        if (rainRadarLayer && map.hasLayer(rainRadarLayer)) map.removeLayer(rainRadarLayer);
+        status.textContent = 'Radar désactivé';
+        return;
+      }
+      updateRainRadarLayer();
+    }
+
+    async function updateRainRadarLayer() {
+      const status = document.getElementById('rain-radar-status');
+      if (!document.getElementById('toggle-rain-radar')?.checked || !map) return;
+      status.textContent = 'Chargement des images radar…';
+      try {
+        const response = await fetch('https://api.rainviewer.com/public/weather-maps.json', { cache: 'no-store' });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const metadata = await response.json();
+        const frames = metadata?.radar?.past || [];
+        const frame = frames[frames.length - 1];
+        if (!metadata.host || !frame?.path) throw new Error('Aucune image radar récente disponible');
+        const tileUrl = `${metadata.host}${frame.path}/256/{z}/{x}/{y}/2/1_0.png`;
+        if (!rainRadarLayer) {
+          rainRadarLayer = L.tileLayer(tileUrl, { maxNativeZoom: 7, maxZoom: 22, opacity: 0.68, attribution: '© <a href="https://www.rainviewer.com/" target="_blank" rel="noopener">RainViewer</a> · radar récent' });
+        } else {
+          rainRadarLayer.setUrl(tileUrl);
+        }
+        if (document.getElementById('toggle-rain-radar')?.checked && !map.hasLayer(rainRadarLayer)) rainRadarLayer.addTo(map);
+        const publishedAt = new Date(frame.time * 1000).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit', timeZone: 'UTC' });
+        status.textContent = `Image radar publiée : ${publishedAt} UTC · passé récent uniquement`;
+      } catch (error) {
+        if (rainRadarLayer && map.hasLayer(rainRadarLayer)) map.removeLayer(rainRadarLayer);
+        status.textContent = 'Radar indisponible — aucune donnée simulée affichée';
+        console.warn('Couche radar RainViewer indisponible :', error);
+      }
+    }
+
+    function toggleThunderstormForecast(enabled) {
+      if (!stormForecastLayer || !map) return;
+      if (enabled) stormForecastLayer.addTo(map); else map.removeLayer(stormForecastLayer);
+      refreshThunderstormForecastLayer();
+    }
+
+    function refreshThunderstormForecastLayer() {
+      if (!stormForecastLayer) return;
+      stormForecastLayer.clearLayers();
+      const status = document.getElementById('storm-forecast-status');
+      const enabled = document.getElementById('toggle-storm-forecast')?.checked;
+      if (!enabled) { status.textContent = 'Prévision désactivée'; return; }
+      if (isDemoMode) { status.textContent = 'Mode simulation — prévision GFS non affichée'; return; }
+      let plotted = 0;
+      stations.forEach(station => {
+        const probabilities = station.hourly?.thunderstormProbability;
+        const times = station.hourly?.time || [];
+        if (!Array.isArray(probabilities) || !probabilities.length) return;
+        const idx = getCurrentHourIndex(times);
+        const probability = Number(probabilities[idx]);
+        if (!Number.isFinite(probability) || probability < 10) return;
+        const color = probability >= 60 ? '#dc2626' : probability >= 35 ? '#ea580c' : '#eab308';
+        const marker = L.circleMarker([station.lat, station.lon], { radius: 5 + Math.min(7, probability / 12), color, weight: 2, fillColor: color, fillOpacity: 0.72 });
+        const validTime = times[idx] ? new Date(times[idx]).toLocaleString('fr-FR') : 'heure du modèle indisponible';
+        marker.bindPopup(`<strong>Prévision GFS · ${station.name}</strong><br>Probabilité d’orage : ${probability.toFixed(0)} %<br>Échéance : ${validTime}<br><small>Point de grille/station — pas une observation de foudre.</small>`);
+        stormForecastLayer.addLayer(marker);
+        plotted++;
+      });
+      status.textContent = plotted ? `${plotted} points GFS affichés · prévision, pas observation` : 'Probabilité GFS indisponible pour ces points';
+    }
+
     async function fetchAllStationsData(manual = false) {
       const statusDot = document.getElementById('api-status-dot');
       const statusText = document.getElementById('api-status-text');
@@ -1160,7 +1240,7 @@
         const lats = stations.map(s => s.lat.toFixed(4)).join(',');
         const lons = stations.map(s => s.lon.toFixed(4)).join(',');
 
-        const url = `https://api.open-meteo.com/v1/gfs?latitude=${lats}&longitude=${lons}&hourly=precipitation,rain,soil_moisture_0_to_10cm,soil_moisture_10_to_40cm,wind_gusts_10m,temperature_2m&forecast_days=3&timezone=auto`;
+        const url = `https://api.open-meteo.com/v1/gfs?latitude=${lats}&longitude=${lons}&hourly=precipitation,rain,soil_moisture_0_to_10cm,soil_moisture_10_to_40cm,wind_gusts_10m,temperature_2m,thunderstorm_probability&forecast_days=3&timezone=auto`;
 
         const controller = new AbortController();
         const timeoutId = setTimeout(() => controller.abort(), 12000);
@@ -1189,7 +1269,8 @@
               soil0_7: s0.slice(nowHourIndex, nowHourIndex + 72),
               soil7_28: s1.slice(nowHourIndex, nowHourIndex + 72),
               windGusts: item.hourly.wind_gusts_10m.slice(nowHourIndex, nowHourIndex + 72),
-              temp: item.hourly.temperature_2m.slice(nowHourIndex, nowHourIndex + 72)
+              temp: item.hourly.temperature_2m.slice(nowHourIndex, nowHourIndex + 72),
+              thunderstormProbability: (item.hourly.thunderstorm_probability || []).slice(nowHourIndex, nowHourIndex + 72)
             };
           } else {
             station.hourly = generateRealisticFallbackHourly(station);
@@ -1222,6 +1303,7 @@
         refreshIcon.classList.remove('fa-spin');
         recomputeAllRiskMetrics();
         refreshUI();
+        refreshThunderstormForecastLayer();
         // Notifications Android uniquement pour des données Open-Meteo réelles.
         // Le mode de secours est une simulation et ne doit pas déclencher de fausse alerte.
         if (window.AndroidAlerts && typeof window.AndroidAlerts.setCriticalAlerts === 'function') {
@@ -2015,6 +2097,8 @@
 
       // Actualisation automatique toutes les 10 minutes
       setInterval(() => fetchAllStationsData(false), 600000);
+      // Les images radar historiques sont interrogées seulement si la couche est activée.
+      setInterval(() => { if (document.getElementById('toggle-rain-radar')?.checked) updateRainRadarLayer(); }, 600000);
     });
   </script>
 </body>
