@@ -355,8 +355,8 @@
         <div class="text-[10px] font-bold uppercase tracking-wide text-slate-600 mb-2"><i class="fa-solid fa-cloud-rain text-blue-600 mr-1"></i>Pluie & orages sur la carte</div>
         <label class="flex items-start gap-2 text-[11px] text-slate-700 mb-2 cursor-pointer"><input id="toggle-rain-radar" type="checkbox" class="mt-0.5" onchange="toggleRainRadar(this.checked)" /><span><strong>Radar pluie récent</strong><br><span class="text-[10px] text-slate-500">RainViewer · historique, zones radar couvertes</span></span></label>
         <div id="rain-radar-status" class="text-[10px] text-slate-500 mb-2">Radar désactivé</div>
-        <label class="flex items-start gap-2 text-[11px] text-slate-700 mb-1 cursor-pointer"><input id="toggle-storm-forecast" type="checkbox" class="mt-0.5" onchange="toggleThunderstormForecast(this.checked)" /><span><strong>Probabilité d’orage (GFS)</strong><br><span class="text-[10px] text-slate-500">Prévision aux stations · pas une détection de foudre</span></span></label>
-        <div class="mt-2 border-t border-slate-200 pt-2 text-[9px] leading-relaxed text-slate-500">Le radar RainViewer n’est pas une prévision et sa couverture au Maroc est partielle. La couche GFS est une prévision modélisée. En mode secours, aucune de ces couches n’affiche les valeurs simulées comme météo réelle.</div>
+        <label class="flex items-start gap-2 text-[11px] text-slate-700 mb-1 cursor-pointer"><input id="toggle-storm-forecast" type="checkbox" class="mt-0.5" onchange="toggleThunderstormForecast(this.checked)" /><span><strong>Orages prévus (GFS)</strong><br><span class="text-[10px] text-slate-500">Codes météo du modèle aux stations</span></span></label>
+        <div class="mt-2 border-t border-slate-200 pt-2 text-[9px] leading-relaxed text-slate-500">Le radar RainViewer n’est pas une prévision et sa couverture au Maroc est partielle. Les orages GFS sont une prévision par codes météo, pas une détection de foudre. En mode secours, aucune couche GFS ne montre les valeurs simulées comme météo réelle.</div>
         <div id="storm-forecast-status" class="text-[10px] text-slate-500 mt-2">Prévision désactivée</div>
       </div>
 
@@ -1209,21 +1209,23 @@
       if (!enabled) { status.textContent = 'Prévision désactivée'; return; }
       if (isDemoMode) { status.textContent = 'Mode simulation — prévision GFS non affichée'; return; }
       let plotted = 0;
+      let available = 0;
       stations.forEach(station => {
-        const probabilities = station.hourly?.thunderstormProbability;
+        const codes = station.hourly?.weatherCode;
         const times = station.hourly?.time || [];
-        if (!Array.isArray(probabilities) || !probabilities.length) return;
+        if (!Array.isArray(codes) || !codes.length) return;
+        available++;
         const idx = getCurrentHourIndex(times);
-        const probability = Number(probabilities[idx]);
-        if (!Number.isFinite(probability) || probability < 10) return;
-        const color = probability >= 60 ? '#dc2626' : probability >= 35 ? '#ea580c' : '#eab308';
-        const marker = L.circleMarker([station.lat, station.lon], { radius: 5 + Math.min(7, probability / 12), color, weight: 2, fillColor: color, fillOpacity: 0.72 });
+        const weatherCode = Number(codes[idx]);
+        if (![95, 96, 99].includes(weatherCode)) return;
+        const color = weatherCode === 95 ? '#ea580c' : '#dc2626';
+        const marker = L.circleMarker([station.lat, station.lon], { radius: weatherCode === 99 ? 12 : 10, color, weight: 2, fillColor: color, fillOpacity: 0.76 });
         const validTime = times[idx] ? new Date(times[idx]).toLocaleString('fr-FR') : 'heure du modèle indisponible';
-        marker.bindPopup(`<strong>Prévision GFS · ${station.name}</strong><br>Probabilité d’orage : ${probability.toFixed(0)} %<br>Échéance : ${validTime}<br><small>Point de grille/station — pas une observation de foudre.</small>`);
+        marker.bindPopup(`<strong>Orage prévu par GFS · ${station.name}</strong><br>Code météo WMO : ${weatherCode}<br>Échéance : ${validTime}<br><small>Prévision de modèle — pas une observation de foudre.</small>`);
         stormForecastLayer.addLayer(marker);
         plotted++;
       });
-      status.textContent = plotted ? `${plotted} points GFS affichés · prévision, pas observation` : 'Probabilité GFS indisponible pour ces points';
+      status.textContent = available === 0 ? 'Codes météo GFS indisponibles pour ces points' : plotted ? `${plotted} stations avec orage prévu par GFS` : 'Aucun orage prévu aux stations pour cette échéance';
     }
 
     async function fetchAllStationsData(manual = false) {
@@ -1240,7 +1242,7 @@
         const lats = stations.map(s => s.lat.toFixed(4)).join(',');
         const lons = stations.map(s => s.lon.toFixed(4)).join(',');
 
-        const url = `https://api.open-meteo.com/v1/gfs?latitude=${lats}&longitude=${lons}&hourly=precipitation,rain,soil_moisture_0_to_10cm,soil_moisture_10_to_40cm,wind_gusts_10m,temperature_2m,thunderstorm_probability&forecast_days=3&timezone=auto`;
+        const url = `https://api.open-meteo.com/v1/gfs?latitude=${lats}&longitude=${lons}&hourly=precipitation,rain,soil_moisture_0_to_10cm,soil_moisture_10_to_40cm,wind_gusts_10m,temperature_2m,weather_code&forecast_days=3&timezone=auto`;
 
         const controller = new AbortController();
         const timeoutId = setTimeout(() => controller.abort(), 12000);
@@ -1270,7 +1272,7 @@
               soil7_28: s1.slice(nowHourIndex, nowHourIndex + 72),
               windGusts: item.hourly.wind_gusts_10m.slice(nowHourIndex, nowHourIndex + 72),
               temp: item.hourly.temperature_2m.slice(nowHourIndex, nowHourIndex + 72),
-              thunderstormProbability: (item.hourly.thunderstorm_probability || []).slice(nowHourIndex, nowHourIndex + 72)
+              weatherCode: (item.hourly.weather_code || []).slice(nowHourIndex, nowHourIndex + 72)
             };
           } else {
             station.hourly = generateRealisticFallbackHourly(station);
