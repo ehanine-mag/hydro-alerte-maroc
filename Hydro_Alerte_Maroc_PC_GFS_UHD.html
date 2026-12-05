@@ -1,0 +1,2021 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Hydro Alerte & SIG Hydro Maroc - DPAI</title>
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- Google Fonts: Inter & JetBrains Mono -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet" />
+
+  <!-- Leaflet.js CSS & JS (Cartographie WebGIS sans clé API) -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+
+  <!-- Chart.js (Graphiques hydro-météorologiques horaires) -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+
+  <!-- FontAwesome Icons -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" crossorigin="anonymous" />
+
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace'],
+          },
+          colors: {
+            vigilance: {
+              vert: '#16a34a',
+              jaune: '#eab308',
+              orange: '#ea580c',
+              rouge: '#dc2626',
+            }
+          }
+        }
+      }
+    };
+  </script>
+
+  <style>
+    html, body {
+      height: 100%;
+      margin: 0;
+      padding: 0;
+      font-family: 'Inter', sans-serif;
+      background-color: #f1f5f9;
+      color: #0f172a;
+      overflow-x: hidden;
+    }
+
+    /* Custom Scrollbars pour salle de veille */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #e2e8f0;
+      border-radius: 4px;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #94a3b8;
+      border-radius: 4px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #64748b;
+    }
+
+    /* Animation pulsation alerte critique / modérée */
+    @keyframes pulse-ring {
+      0% { transform: scale(0.85); opacity: 0.9; }
+      70% { transform: scale(2.1); opacity: 0; }
+      100% { transform: scale(2.1); opacity: 0; }
+    }
+    .marker-pulse-rouge::before,
+    .marker-pulse-orange::before {
+      content: '';
+      position: absolute;
+      inset: -4px;
+      border-radius: 9999px;
+      animation: pulse-ring 1.8s cubic-bezier(0.215, 0.61, 0.355, 1) infinite;
+      pointer-events: none;
+    }
+    .marker-pulse-rouge::before {
+      background-color: rgba(220, 38, 38, 0.65);
+    }
+    .marker-pulse-orange::before {
+      background-color: rgba(234, 88, 12, 0.55);
+    }
+
+    /* Leaflet custom popups & controls */
+    .leaflet-container {
+      font-family: 'Inter', sans-serif !important;
+      z-index: 10;
+    }
+    .leaflet-popup-content-wrapper {
+      border-radius: 12px !important;
+      box-shadow: 0 10px 25px -5px rgba(15, 23, 42, 0.25) !important;
+      border: 1px solid #cbd5e1;
+      padding: 0 !important;
+      overflow: hidden;
+    }
+    .leaflet-popup-content {
+      margin: 0 !important;
+      min-width: 265px;
+    }
+    .custom-div-icon {
+      background: transparent !important;
+      border: none !important;
+    }
+
+    /* Impression Bulletin de Vigilance */
+    @media print {
+      body * {
+        visibility: hidden;
+      }
+      #bulletin-print-area, #bulletin-print-area * {
+        visibility: visible;
+      }
+      #bulletin-print-area {
+        position: fixed;
+        left: 0;
+        top: 0;
+        width: 100%;
+        background: white !important;
+        color: black !important;
+        padding: 20px;
+        z-index: 99999;
+      }
+    }
+
+    .sig-point-label {
+      background: #fff; color: #111827; border: 1px solid #334155; border-radius: 3px;
+      box-shadow: 0 1px 4px rgba(0,0,0,.45); font-size: 10px; font-weight: 700;
+      line-height: 1.2; padding: 2px 5px; white-space: normal; max-width: 180px; pointer-events: none;
+    }
+    .sig-point-label::before { display: none !important; }
+    .sig-point-label-barrage { border-left: 3px solid #2563eb; }
+    .sig-point-label-station { border-left: 3px solid #059669; }
+    @page { size: landscape; margin: 7mm; }
+    @media print {
+      body.printing-sig-map * { visibility: hidden !important; }
+      body.printing-sig-map #sig-map-panel, body.printing-sig-map #sig-map-panel * { visibility: visible !important; }
+      body.printing-sig-map #sig-map-panel {
+        position: fixed !important; inset: 0 !important; width: 100vw !important; height: 100vh !important;
+        max-width: none !important; border: 0 !important; overflow: visible !important; background: #fff !important; z-index: 99999 !important;
+      }
+      body.printing-sig-map #map { width: 100% !important; height: 100% !important; }
+      body.printing-sig-map .sig-map-ui, body.printing-sig-map #gps-tool-panel, body.printing-sig-map #cursor-coords,
+      body.printing-sig-map .leaflet-control-zoom { display: none !important; }
+      body.printing-sig-map .leaflet-tooltip.sig-point-label { background: #fff !important; color: #111827 !important; box-shadow: none !important; opacity: 1 !important; }
+      body.printing-sig-map .leaflet-control-attribution { background: rgba(255,255,255,.9) !important; color: #111827 !important; }
+    }
+  </style>
+</head>
+<body class="flex flex-col min-h-screen lg:h-screen lg:overflow-hidden bg-slate-100 text-slate-900">
+
+  <!-- ==================== 1. EN-TÊTE OPÉRATIONNEL PROFESSIONNEL ==================== -->
+  <header class="bg-white border-b border-slate-300 shadow-sm z-30 flex-shrink-0">
+    <!-- Bandeau supérieur istititutionnel -->
+    <div class="px-3 sm:px-5 py-2.5 flex flex-wrap items-center justify-between gap-3 bg-gradient-to-r from-slate-900 via-blue-950 to-slate-900 text-white">
+      <!-- Identité & Emblème -->
+      <div class="flex items-center gap-3">
+        <div class="w-11 h-11 rounded-xl bg-gradient-to-br from-sky-500 to-blue-700 flex items-center justify-center shadow-lg border border-sky-300/40 flex-shrink-0">
+          <i class="fa-solid fa-water text-xl text-white"></i>
+        </div>
+        <div>
+          <div class="flex items-center gap-2 flex-wrap">
+            <h1 class="text-base sm:text-lg font-extrabold tracking-tight text-white leading-tight">
+              Hydro Météo & Crues Maroc
+            </h1>
+            <span class="px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider bg-sky-500/20 text-sky-300 border border-sky-400/30 rounded-full">
+              Flash Flood Nowcasting
+            </span>
+          </div>
+          <p class="text-[11px] sm:text-xs text-slate-300 font-medium">
+            DPAI — Veille hydrométéorologique avec carte SIG des barrages, stations, oueds et bassins du Maroc
+          </p>
+        </div>
+      </div>
+
+      <!-- Horloges Temps Réel, Statut API & Actions -->
+      <div class="flex flex-wrap items-center gap-2 sm:gap-3 ml-auto">
+        <!-- Horloge Maroc & UTC -->
+        <div class="flex items-center gap-2.5 bg-slate-800/90 border border-slate-700 px-3 py-1.5 rounded-lg text-xs">
+          <div class="flex flex-col">
+            <span class="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">Heure Maroc (GMT+1)</span>
+            <span id="clock-maroc" class="font-mono font-bold text-emerald-400 text-xs sm:text-sm">--:--:--</span>
+          </div>
+          <div class="h-6 w-px bg-slate-700"></div>
+          <div class="flex flex-col">
+            <span class="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">Temps Universel (UTC)</span>
+            <span id="clock-utc" class="font-mono font-bold text-sky-300 text-xs sm:text-sm">--:--:-- UTC</span>
+          </div>
+        </div>
+
+        <!-- Indicateur de Statut API -->
+        <div id="api-status-badge" class="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-slate-800 border border-slate-700 text-xs font-medium">
+          <span id="api-status-dot" class="w-2.5 h-2.5 rounded-full bg-amber-400 animate-pulse"></span>
+          <span id="api-status-text" class="text-slate-200">Initialisation API...</span>
+        </div>
+
+        <!-- Bouton Actualiser -->
+        <button id="btn-refresh" onclick="fetchAllStationsData(true)" title="Actualiser les données Open-Meteo en direct"
+          class="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 active:bg-blue-700 text-white text-xs font-semibold shadow-sm transition cursor-pointer">
+          <i id="refresh-icon" class="fa-solid fa-rotate"></i>
+          <span class="hidden sm:inline">Actualiser</span>
+        </button>
+
+        <!-- Bouton Bulletin de Vigilance -->
+        <button onclick="openBulletinModal()" title="Générer et imprimer le Bulletin de Vigilance Hydrologique"
+          class="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 active:bg-emerald-700 text-white text-xs font-semibold shadow-sm transition cursor-pointer">
+          <i class="fa-solid fa-file-shield"></i>
+          <span>Bulletin</span>
+        </button>
+
+        <div class="relative">
+          <button onclick="document.getElementById('jsonMenu').classList.toggle('hidden')" title="Importer ou sauvegarder toutes les données Hydro Alerte + SIG en JSON"
+            class="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-slate-700 hover:bg-slate-600 text-white text-xs font-semibold shadow-sm transition cursor-pointer">
+            <i class="fa-solid fa-database"></i><span>JSON</span>
+          </button>
+          <div id="jsonMenu" class="hidden absolute right-0 mt-1 w-48 bg-white border border-slate-300 rounded-lg shadow-xl py-1 z-[1200]">
+            <button onclick="exportStationsJSON()" class="w-full text-left px-3 py-2 text-xs text-slate-700 hover:bg-slate-100">📥 Sauvegarder Hydro Alerte + SIG</button>
+            <button onclick="document.getElementById('stationsJsonInput').click(); document.getElementById('jsonMenu').classList.add('hidden')" class="w-full text-left px-3 py-2 text-xs text-slate-700 hover:bg-slate-100">📤 Charger un JSON</button>
+          </div>
+          <input id="stationsJsonInput" type="file" accept=".json,application/json" class="hidden" onchange="importStationsJSON(event)" />
+        </div>
+      </div>
+    </div>
+
+    <!-- Barre d'accès rapide aux sources météorologiques & satellites opérationnelles -->
+    <div class="px-3 sm:px-5 py-1.5 bg-slate-100 border-b border-slate-200 flex items-center justify-between gap-2 overflow-x-auto">
+      <div class="flex items-center gap-1.5 flex-shrink-0">
+        <span class="text-[11px] font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5 mr-1">
+          <i class="fa-solid fa-satellite text-blue-600"></i> Portails Opérationnels :
+        </span>
+        <a href="https://www.marocmeteo.ma" target="_blank" rel="noopener noreferrer"
+          class="px-2.5 py-1 rounded-md bg-white hover:bg-blue-50 text-slate-800 hover:text-blue-700 border border-slate-300 text-xs font-semibold flex items-center gap-1.5 shadow-2xs transition">
+          <i class="fa-solid fa-shield-halved text-red-600"></i> DGM Vigilance Maroc
+        </a>
+        <a href="https://view.eumetsat.int/productviewer?v=default" target="_blank" rel="noopener noreferrer"
+          class="px-2.5 py-1 rounded-md bg-white hover:bg-blue-50 text-slate-800 hover:text-blue-700 border border-slate-300 text-xs font-medium flex items-center gap-1.5 transition">
+          <i class="fa-solid fa-satellite-dish text-indigo-600"></i> EUMETView Satellite
+        </a>
+        <a href="https://www.windy.com/?31.792,-7.093,6" target="_blank" rel="noopener noreferrer"
+          class="px-2.5 py-1 rounded-md bg-white hover:bg-blue-50 text-slate-800 hover:text-blue-700 border border-slate-300 text-xs font-medium flex items-center gap-1.5 transition">
+          <i class="fa-solid fa-wind text-sky-600"></i> Windy
+        </a>
+        <a href="https://www.ventusky.com/?p=31.8;-7.1;6&l=rain-3h" target="_blank" rel="noopener noreferrer"
+          class="px-2.5 py-1 rounded-md bg-white hover:bg-blue-50 text-slate-800 hover:text-blue-700 border border-slate-300 text-xs font-medium flex items-center gap-1.5 transition">
+          <i class="fa-solid fa-cloud-showers-heavy text-blue-600"></i> Ventusky
+        </a>
+        <a href="https://www.meteored.ma" target="_blank" rel="noopener noreferrer"
+          class="px-2.5 py-1 rounded-md bg-white hover:bg-blue-50 text-slate-800 hover:text-blue-700 border border-slate-300 text-xs font-medium flex items-center gap-1.5 transition">
+          <i class="fa-solid fa-cloud-bolt text-amber-600"></i> Meteored
+        </a>
+        <a href="https://www.meteoblue.com/fr/meteo/semaine/rabat_maroc_2538475" target="_blank" rel="noopener noreferrer"
+          class="px-2.5 py-1 rounded-md bg-white hover:bg-blue-50 text-slate-800 hover:text-blue-700 border border-slate-300 text-xs font-medium flex items-center gap-1.5 transition">
+          <i class="fa-solid fa-chart-area text-cyan-600"></i> Meteoblue
+        </a>
+        <a href="https://zoom.earth/#view=31.8,-6.5,6z" target="_blank" rel="noopener noreferrer"
+          class="px-2.5 py-1 rounded-md bg-white hover:bg-blue-50 text-slate-800 hover:text-blue-700 border border-slate-300 text-xs font-medium flex items-center gap-1.5 transition">
+          <i class="fa-solid fa-earth-africa text-emerald-600"></i> Zoom Earth
+        </a>
+        <a href="https://meteologix.com/ma" target="_blank" rel="noopener noreferrer"
+          class="px-2.5 py-1 rounded-md bg-white hover:bg-blue-50 text-slate-800 hover:text-blue-700 border border-slate-300 text-xs font-medium flex items-center gap-1.5 transition">
+          <i class="fa-solid fa-bolt text-purple-600"></i> Meteologix
+        </a>
+      </div>
+
+      <div class="hidden xl:flex items-center gap-2 text-[11px] text-slate-500 flex-shrink-0">
+        <span>Modèle : <strong class="text-slate-700">Open-Meteo GFS (NOAA) — Sans CAPE</strong></span>
+        <span>•</span>
+        <span id="last-update-label">Dernière MàJ : --:--</span>
+      </div>
+    </div>
+  </header>
+
+  <!-- ==================== 2. BARRE DE CONTRÔLE HYDROMÉTÉO & FILTRES ==================== -->
+  <section class="bg-white border-b border-slate-300 px-3 sm:px-5 py-2 flex flex-wrap items-center justify-between gap-2.5 z-20 flex-shrink-0 shadow-2xs">
+    <!-- Sélecteur d'Horizon de Prévision (Nowcasting -> 72h) -->
+    <div class="flex flex-wrap items-center gap-1.5">
+      <span class="text-xs font-bold text-slate-600 mr-1 flex items-center gap-1">
+        <i class="fa-regular fa-clock text-blue-600"></i> Échéance :
+      </span>
+      <div id="horizon-buttons" class="inline-flex rounded-lg bg-slate-100 p-1 border border-slate-300">
+        <button data-horizon="1" onclick="setHorizon(1)" class="horizon-btn px-2.5 py-1 rounded-md text-xs font-bold transition cursor-pointer bg-blue-600 text-white shadow-xs">
+          Nowcast 1h
+        </button>
+        <button data-horizon="3" onclick="setHorizon(3)" class="horizon-btn px-2.5 py-1 rounded-md text-xs font-semibold text-slate-700 hover:bg-white transition cursor-pointer">
+          Nowcast 3h
+        </button>
+        <button data-horizon="6" onclick="setHorizon(6)" class="horizon-btn px-2.5 py-1 rounded-md text-xs font-semibold text-slate-700 hover:bg-white transition cursor-pointer">
+          Nowcast 6h
+        </button>
+        <button data-horizon="24" onclick="setHorizon(24)" class="horizon-btn px-2.5 py-1 rounded-md text-xs font-semibold text-slate-700 hover:bg-white transition cursor-pointer">
+          24h
+        </button>
+        <button data-horizon="48" onclick="setHorizon(48)" class="horizon-btn px-2.5 py-1 rounded-md text-xs font-semibold text-slate-700 hover:bg-white transition cursor-pointer">
+          48h
+        </button>
+        <button data-horizon="72" onclick="setHorizon(72)" class="horizon-btn px-2.5 py-1 rounded-md text-xs font-semibold text-slate-700 hover:bg-white transition cursor-pointer">
+          72h
+        </button>
+      </div>
+    </div>
+
+    <!-- Filtre par Bassin Hydraulique (ABH) / Région -->
+    <div class="flex flex-wrap items-center gap-2">
+      <div class="flex items-center gap-1.5">
+        <label for="basin-select" class="text-xs font-bold text-slate-600 flex items-center gap-1">
+          <i class="fa-solid fa-layer-group text-blue-600"></i> Bassin (ABH) :
+        </label>
+        <select id="basin-select" onchange="onBasinChange(this.value)"
+          class="bg-slate-50 border border-slate-300 text-slate-800 text-xs font-semibold rounded-lg px-2.5 py-1.5 focus:ring-2 focus:ring-blue-500 focus:border-blue-500 cursor-pointer">
+          <option value="ALL">🌍 Tous les Bassins (Maroc & Afrique du Nord)</option>
+          <option value="MAROC">🇲🇦 Ensemble du Royaume du Maroc (12 Régions)</option>
+          <option value="ABH Loukkos">ABH Loukkos (Tanger - Tétouan - Al Hoceïma)</option>
+          <option value="ABH Moulouya">ABH Moulouya (Oriental - Nador - Oujda - Figuig)</option>
+          <option value="ABH Sebou">ABH Sebou (Fès - Meknès - Kénitra - Gharb)</option>
+          <option value="ABH Bouregreg-Chaouia">ABH Bouregreg-Chaouia (Rabat - Salé - Casablanca - Settat)</option>
+          <option value="ABH Oum Er-Rbia">ABH Oum Er-Rbia (Béni Mellal - Khénifra - El Jadida)</option>
+          <option value="ABH Tensift">ABH Tensift (Marrakech - Safi - Haouz)</option>
+          <option value="ABH Souss-Massa">ABH Souss-Massa (Agadir - Taroudant - Tiznit)</option>
+          <option value="ABH Guir-Ziz-Rhéris">ABH Guir-Ziz-Rhéris (Errachidia - Midelt - Merzouga)</option>
+          <option value="ABH Drâa-Oued Noun">ABH Drâa-Oued Noun (Ouarzazate - Zagora - Guelmim - Tata)</option>
+          <option value="ABH Sakia El Hamra-Oued Ed-Dahab">ABH Sakia El Hamra & Oued Ed-Dahab (Laâyoune - Dakhla)</option>
+          <option value="Nord-Afrique">🌐 Afrique du Nord (Algérie, Tunisie, Mauritanie)</option>
+        </select>
+      </div>
+
+      <!-- Bouton Outil GPS / Ajout Point Noir ou Station -->
+      <button id="btn-toggle-gps" onclick="toggleGpsPanel()"
+        class="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-white text-xs font-semibold transition cursor-pointer shadow-2xs">
+        <i class="fa-solid fa-location-crosshairs text-amber-400"></i>
+        <span>Ajouter / Corriger GPS</span>
+      </button>
+    </div>
+  </section>
+
+  <!-- ==================== 3. ESPACE PRINCIPAL : CARTE WEBGIS + PANNEAU VEILLE ==================== -->
+  <main class="flex-1 flex flex-col lg:flex-row overflow-hidden relative">
+
+    <!-- COLONNE GAUCHE / CENTRE : CARTE WEBGIS LEAFLET -->
+    <div id="sig-map-panel" class="relative w-full lg:w-[63%] xl:w-[66%] h-[55vh] lg:h-full flex-shrink-0 border-b lg:border-b-0 lg:border-r border-slate-300">
+      <div id="map" class="w-full h-full"></div>
+
+      <div class="sig-map-ui absolute top-3 left-14 z-[400] bg-white/95 backdrop-blur-sm border border-slate-300 rounded-xl shadow-lg p-2 w-64">
+        <label class="block text-[10px] font-bold uppercase tracking-wide text-slate-500 mb-1" for="sig-map-search">Recherche sur la carte SIG</label>
+        <div class="flex gap-1.5">
+          <input id="sig-map-search" oninput="refreshSIGMapFilters()" type="search" placeholder="Nom, oued, agence, IRE…" class="min-w-0 flex-1 bg-white border border-slate-300 rounded-lg px-2 py-1.5 text-xs text-slate-800 outline-none focus:ring-2 focus:ring-blue-500" />
+          <select id="sig-map-type" onchange="refreshSIGMapFilters()" class="bg-white border border-slate-300 rounded-lg px-1.5 py-1 text-xs text-slate-700" aria-label="Type de point"><option value="all">Tout</option><option value="barrages">Barrages</option><option value="stations">Stations</option></select>
+        </div>
+        <div class="flex items-center gap-3 mt-2 text-[10px] text-slate-600">
+          <label class="flex items-center gap-1"><input type="checkbox" checked onchange="toggleSIGLayer('barrages', this.checked)" />Barrages</label>
+          <label class="flex items-center gap-1"><input type="checkbox" checked onchange="toggleSIGLayer('stations', this.checked)" />Stations</label>
+          <label class="flex items-center gap-1"><input id="sig-basin-toggle" type="checkbox" checked onchange="toggleSIGLayer('bassins', this.checked)" />Bassins</label>
+        </div>
+        <div class="mt-2 flex flex-col gap-1.5">
+          <button id="btn-drag-sig" onclick="toggleSIGDragMode()" class="w-full rounded-lg bg-amber-600 hover:bg-amber-500 px-2 py-1.5 text-[11px] font-bold text-white transition cursor-pointer"><i class="fa-solid fa-arrows-up-down-left-right mr-1"></i>Déplacer points (Souris) : OFF</button>
+          <button onclick="imprimerCarteSIG()" class="w-full rounded-lg bg-slate-800 hover:bg-slate-700 px-2 py-1.5 text-[11px] font-bold text-white cursor-pointer"><i class="fa-solid fa-print mr-1"></i>Imprimer la carte avec les noms</button>
+        </div>
+      </div>
+
+      <!-- Sélecteur de Fond de Carte (Flottant en haut à droite de la carte) -->
+      <div class="sig-map-ui absolute top-3 right-3 z-[400] bg-white/95 backdrop-blur-xs border border-slate-300 rounded-xl shadow-lg p-1.5 flex flex-col gap-1">
+        <span class="text-[10px] font-bold uppercase tracking-wider text-slate-500 px-2 pt-0.5">Fonds Cartographiques</span>
+        <div class="grid grid-cols-2 gap-1">
+          <button onclick="switchBaseLayer('satellite_uhd')" id="layer-btn-satellite_uhd"
+            class="base-layer-btn col-span-2 px-2 py-1.5 rounded-lg text-[11px] font-bold bg-blue-600 text-white flex items-center justify-center gap-1.5 transition cursor-pointer shadow-xs">
+            <i class="fa-solid fa-satellite-dish"></i> Satellite Ultra HD (Point 0)
+          </button>
+          <button onclick="switchBaseLayer('satellite')" id="layer-btn-satellite"
+            class="base-layer-btn px-2 py-1.5 rounded-lg text-[11px] font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 flex items-center gap-1.5 transition cursor-pointer">
+            <i class="fa-solid fa-satellite"></i> Esri Satellite
+          </button>
+          <button onclick="switchBaseLayer('topo')" id="layer-btn-topo"
+            class="base-layer-btn px-2 py-1.5 rounded-lg text-[11px] font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 flex items-center gap-1.5 transition cursor-pointer">
+            <i class="fa-solid fa-mountain"></i> Relief Topo
+          </button>
+          <button onclick="switchBaseLayer('osm')" id="layer-btn-osm"
+            class="base-layer-btn px-2 py-1.5 rounded-lg text-[11px] font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 flex items-center gap-1.5 transition cursor-pointer">
+            <i class="fa-solid fa-road"></i> OSM Réseau
+          </button>
+          <button onclick="switchBaseLayer('positron')" id="layer-btn-positron"
+            class="base-layer-btn px-2 py-1.5 rounded-lg text-[11px] font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 flex items-center gap-1.5 transition cursor-pointer">
+            <i class="fa-solid fa-map"></i> Clair Épuré
+          </button>
+        </div>
+        <div class="border-t border-slate-200 pt-1 mt-0.5 flex items-center justify-between px-1">
+          <button onclick="resetMapView()" class="text-[11px] font-semibold text-blue-700 hover:underline flex items-center gap-1 cursor-pointer">
+            <i class="fa-solid fa-expand"></i> Vue Maroc & Maghreb
+          </button>
+          <span id="zoom-level-indicator" class="text-[10px] font-mono text-slate-500">Z: 6</span>
+        </div>
+      </div>
+
+      <!-- Panneau Flottant Interactif d'Ajout / Correction de Coordonnées GPS -->
+      <div id="gps-tool-panel" class="hidden absolute top-3 left-14 z-[400] w-80 sm:w-96 bg-white/98 backdrop-blur-md border border-slate-300 rounded-xl shadow-2xl p-3.5">
+        <div class="flex items-center justify-between border-b border-slate-200 pb-2 mb-2.5">
+          <h3 class="text-xs font-extrabold uppercase tracking-wider text-slate-800 flex items-center gap-1.5">
+            <i class="fa-solid fa-location-dot text-red-600"></i> Géolocalisation Station / Point Noir
+          </h3>
+          <button onclick="toggleGpsPanel(false)" class="text-slate-400 hover:text-slate-700 p-1 cursor-pointer">
+            <i class="fa-solid fa-xmark"></i>
+          </button>
+        </div>
+
+        <p class="text-[11px] text-slate-600 mb-2.5 bg-blue-50 border border-blue-200 rounded-lg p-2">
+          <i class="fa-solid fa-computer-mouse text-blue-600 mr-1"></i>
+          <strong>Mode interactif actif :</strong> Cliquez directement sur la carte pour capturer les coordonnées GPS ou saisissez-les manuellement ci-dessous.
+        </p>
+
+        <form id="gps-form" onsubmit="handleAddOrUpdateStation(event)" class="space-y-2.5 text-xs">
+          <div>
+            <label class="block font-semibold text-slate-700 mb-0.5">Nom du site (Station, Barrage, Radier, Oued)</label>
+            <input type="text" id="gps-name" required placeholder="Ex: Radier Oued Ourika - Setti Fatma"
+              class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 focus:ring-2 focus:ring-blue-500 outline-hidden" />
+          </div>
+
+          <div class="grid grid-cols-2 gap-2">
+            <div>
+              <label class="block font-semibold text-slate-700 mb-0.5">Latitude (°N)</label>
+              <input type="number" step="0.0001" id="gps-lat" required placeholder="31.2245"
+                class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 font-mono focus:ring-2 focus:ring-blue-500 outline-hidden" />
+            </div>
+            <div>
+              <label class="block font-semibold text-slate-700 mb-0.5">Longitude (°W/E)</label>
+              <input type="number" step="0.0001" id="gps-lon" required placeholder="-7.6752"
+                class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 font-mono focus:ring-2 focus:ring-blue-500 outline-hidden" />
+            </div>
+          </div>
+
+          <div class="grid grid-cols-2 gap-2">
+            <div>
+              <label class="block font-semibold text-slate-700 mb-0.5">Type d'ouvrage / point</label>
+              <select id="gps-type" class="w-full px-2 py-1.5 rounded-lg border border-slate-300 bg-white">
+                <option value="Point Noir / Radier">⚠️ Point Noir / Radier</option>
+                <option value="Barrage">🏗️ Barrage / Retenue</option>
+                <option value="Station Hydro">🌊 Station Hydrométrique</option>
+                <option value="Ville / Centre">🏙️ Ville / Centre Urbain</option>
+              </select>
+            </div>
+            <div>
+              <label class="block font-semibold text-slate-700 mb-0.5">Bassin Hydraulique</label>
+              <select id="gps-basin" class="w-full px-2 py-1.5 rounded-lg border border-slate-300 bg-white">
+                <option value="ABH Tensift">ABH Tensift</option>
+                <option value="ABH Sebou">ABH Sebou</option>
+                <option value="ABH Bouregreg-Chaouia">ABH Bouregreg-Chaouia</option>
+                <option value="ABH Loukkos">ABH Loukkos</option>
+                <option value="ABH Moulouya">ABH Moulouya</option>
+                <option value="ABH Oum Er-Rbia">ABH Oum Er-Rbia</option>
+                <option value="ABH Souss-Massa">ABH Souss-Massa</option>
+                <option value="ABH Guir-Ziz-Rhéris">ABH Guir-Ziz-Rhéris</option>
+                <option value="ABH Drâa-Oued Noun">ABH Drâa-Oued Noun</option>
+                <option value="ABH Sakia El Hamra-Oued Ed-Dahab">ABH Sakia El Hamra</option>
+                <option value="Nord-Afrique">Nord-Afrique</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="flex items-center justify-end gap-2 pt-1">
+            <button type="button" onclick="toggleGpsPanel(false)" class="px-3 py-1.5 rounded-lg bg-slate-200 hover:bg-slate-300 text-slate-700 font-semibold cursor-pointer">
+              Annuler
+            </button>
+            <button type="submit" class="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-bold flex items-center gap-1.5 cursor-pointer shadow-xs">
+              <i class="fa-solid fa-plus"></i> Intégrer & Calculer Risque
+            </button>
+          </div>
+        </form>
+      </div>
+
+      <!-- Légende Opérationnelle & Coordonnées Curseur (Bas de carte) -->
+      <div class="absolute bottom-3 left-3 right-3 z-[400] flex flex-wrap items-center justify-between gap-2 pointer-events-none">
+        <!-- Légende SIG (les anciens marqueurs de vigilance sont retirés de la carte) -->
+        <div class="bg-white/95 backdrop-blur-xs border border-slate-300 rounded-xl shadow-md px-3 py-2 pointer-events-auto flex flex-wrap items-center gap-3 text-[11px]">
+          <span class="font-extrabold text-slate-700 uppercase tracking-wider">SIG Hydro :</span>
+          <span class="flex items-center gap-1.5 font-semibold text-slate-700"><span class="w-3 h-3 rounded-full bg-blue-600 inline-block border border-white"></span>Barrages (<span id="sig-barrage-count">124</span>)</span>
+          <span class="flex items-center gap-1.5 font-semibold text-slate-700"><span class="w-3 h-3 rounded-full bg-emerald-500 inline-block border border-white"></span>Stations (<span id="sig-station-count">302</span>)</span>
+          <span class="flex items-center gap-1.5 font-semibold text-slate-700"><span class="w-3 h-3 rounded bg-amber-500/20 border border-dashed border-amber-500 inline-block"></span>Bassins ABH (10)</span>
+        </div>
+
+        <!-- Coordonnées GPS en temps réel -->
+        <div id="cursor-coords" class="bg-slate-900/90 text-white font-mono text-[11px] px-3 py-1.5 rounded-lg shadow-md pointer-events-auto">
+          Lat: 31.7917° N | Lon: -7.0926° W
+        </div>
+      </div>
+    </div>
+
+    <!-- COLONNE DROITE : TABLEAU DE BORD HYDROMÉTÉO, VIGILANCE & GRAPHIQUES -->
+    <aside class="w-full lg:w-[37%] xl:w-[34%] lg:h-full flex flex-col bg-slate-50 overflow-y-auto">
+
+      <!-- 1. Synthèse des Niveaux de Vigilance (Filtres Interactifs) -->
+      <div class="p-3.5 bg-white border-b border-slate-200">
+        <div class="flex items-center justify-between mb-2">
+          <h2 class="text-xs font-extrabold uppercase tracking-wider text-slate-700 flex items-center gap-1.5">
+            <i class="fa-solid fa-triangle-exclamation text-orange-600"></i> État de Vigilance du Réseau (<span id="total-visible-count">0</span> stations)
+          </h2>
+          <button onclick="setVigilanceFilter('ALL')" id="filter-reset-btn" class="text-[11px] font-semibold text-blue-600 hover:underline cursor-pointer">
+            Tout afficher
+          </button>
+        </div>
+
+        <div class="grid grid-cols-4 gap-2">
+          <!-- Rouge -->
+          <button onclick="setVigilanceFilter('ROUGE')" id="card-vig-ROUGE"
+            class="vig-card flex flex-col items-center justify-center p-2 rounded-xl border-2 border-red-200 bg-red-50 hover:bg-red-100 transition cursor-pointer">
+            <span class="text-[10px] font-extrabold uppercase text-red-700">Rouge</span>
+            <span id="count-ROUGE" class="text-xl font-black text-red-600 leading-tight">0</span>
+            <span class="text-[9px] font-semibold text-red-800">Grave</span>
+          </button>
+
+          <!-- Orange -->
+          <button onclick="setVigilanceFilter('ORANGE')" id="card-vig-ORANGE"
+            class="vig-card flex flex-col items-center justify-center p-2 rounded-xl border-2 border-orange-200 bg-orange-50 hover:bg-orange-100 transition cursor-pointer">
+            <span class="text-[10px] font-extrabold uppercase text-orange-700">Orange</span>
+            <span id="count-ORANGE" class="text-xl font-black text-orange-600 leading-tight">0</span>
+            <span class="text-[9px] font-semibold text-orange-800">Modéré</span>
+          </button>
+
+          <!-- Jaune -->
+          <button onclick="setVigilanceFilter('JAUNE')" id="card-vig-JAUNE"
+            class="vig-card flex flex-col items-center justify-center p-2 rounded-xl border-2 border-yellow-300 bg-yellow-50 hover:bg-yellow-100 transition cursor-pointer">
+            <span class="text-[10px] font-extrabold uppercase text-yellow-800">Jaune</span>
+            <span id="count-JAUNE" class="text-xl font-black text-yellow-600 leading-tight">0</span>
+            <span class="text-[9px] font-semibold text-yellow-800">Faible</span>
+          </button>
+
+          <!-- Vert -->
+          <button onclick="setVigilanceFilter('VERT')" id="card-vig-VERT"
+            class="vig-card flex flex-col items-center justify-center p-2 rounded-xl border-2 border-green-200 bg-green-50 hover:bg-green-100 transition cursor-pointer">
+            <span class="text-[10px] font-extrabold uppercase text-green-700">Vert</span>
+            <span id="count-VERT" class="text-xl font-black text-green-600 leading-tight">0</span>
+            <span class="text-[9px] font-semibold text-green-800">Rien / Normal</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- 2. Fiche Détaillée de la Station Sélectionnée & Hydrogramme Horaire -->
+      <div class="p-3.5 bg-white border-b border-slate-200">
+        <div class="flex items-start justify-between gap-2 mb-2.5">
+          <div>
+            <div class="flex items-center gap-1.5 flex-wrap">
+              <span id="detail-badge" class="px-2 py-0.5 rounded-md text-[10px] font-extrabold uppercase bg-green-600 text-white">
+                VIGILANCE VERTE
+              </span>
+              <span id="detail-type" class="text-[11px] font-semibold text-slate-500 bg-slate-100 px-2 py-0.5 rounded-md border border-slate-200">
+                Station Synoptique
+              </span>
+            </div>
+            <h3 id="detail-name" class="text-base font-extrabold text-slate-900 mt-1">
+              Sélectionnez une station sur la carte
+            </h3>
+            <p id="detail-subtitle" class="text-xs text-slate-500">
+              Bassin : -- • Région : -- • Alt : -- m
+            </p>
+          </div>
+          <button onclick="editSelectedStationCoords()" title="Corriger les coordonnées GPS de cette station"
+            class="p-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs transition cursor-pointer flex-shrink-0">
+            <i class="fa-solid fa-pen-to-square"></i>
+          </button>
+        </div>
+
+        <!-- Grille des 6 Paramètres Hydrométéorologiques & Convectifs -->
+        <div class="grid grid-cols-3 gap-2 mb-3">
+          <div class="bg-blue-50/80 border border-blue-200 rounded-xl p-2">
+            <span class="text-[10px] font-bold text-blue-800 uppercase block">Cumul Pluie (<span class="horizon-label">1h</span>)</span>
+            <span id="metric-rain-cumul" class="text-base font-black text-blue-900 font-mono">-- mm</span>
+          </div>
+          <div class="bg-indigo-50/80 border border-indigo-200 rounded-xl p-2">
+            <span class="text-[10px] font-bold text-indigo-800 uppercase block">Intensité Max</span>
+            <span id="metric-rain-max" class="text-base font-black text-indigo-900 font-mono">-- mm/h</span>
+          </div>
+          <div class="bg-amber-50/80 border border-amber-200 rounded-xl p-2">
+            <span class="text-[10px] font-bold text-amber-800 uppercase block">Indice Crue Éclair</span>
+            <span id="metric-cape" class="text-base font-black text-amber-900 font-mono">-- / 100</span>
+          </div>
+          <div class="bg-emerald-50/80 border border-emerald-200 rounded-xl p-2">
+            <span class="text-[10px] font-bold text-emerald-800 uppercase block">Sol (0-28 cm)</span>
+            <span id="metric-soil" class="text-base font-black text-emerald-900 font-mono">-- %</span>
+          </div>
+          <div class="bg-slate-100 border border-slate-200 rounded-xl p-2">
+            <span class="text-[10px] font-bold text-slate-600 uppercase block">Rafales Max</span>
+            <span id="metric-wind" class="text-base font-black text-slate-800 font-mono">-- km/h</span>
+          </div>
+          <div class="bg-slate-100 border border-slate-200 rounded-xl p-2">
+            <span class="text-[10px] font-bold text-slate-600 uppercase block">Température</span>
+            <span id="metric-temp" class="text-base font-black text-slate-800 font-mono">-- °C</span>
+          </div>
+        </div>
+
+        <!-- Diagnostic Hydrologique Automatique (Crue Éclair / Ruissellement / Radiers) -->
+        <div id="detail-diagnostic" class="p-2.5 rounded-xl bg-slate-100 border border-slate-200 text-xs text-slate-700 mb-3 leading-relaxed">
+          <i class="fa-solid fa-circle-info text-blue-600 mr-1"></i>
+          Analyse hydrologique en cours...
+        </div>
+
+        <!-- Graphique Horaire Interactif (Précipitations mm/h & CAPE J/kg) -->
+        <div class="bg-slate-50 border border-slate-200 rounded-xl p-2.5">
+          <div class="flex items-center justify-between mb-1.5">
+            <span class="text-[11px] font-bold text-slate-700">
+              <i class="fa-solid fa-chart-column text-blue-600 mr-1"></i> Hyétogramme & Humidité Sol GFS (72h)
+            </span>
+            <span class="text-[10px] text-slate-500">Pluie (mm/h) & Sol (%)</span>
+          </div>
+          <div class="h-40 w-full relative">
+            <canvas id="hydroChart"></canvas>
+          </div>
+        </div>
+      </div>
+
+      <!-- 3. Classement des Stations les Plus Exposées (Priorité Veille) -->
+      <div class="p-3.5 flex-1 flex flex-col">
+        <div class="flex items-center justify-between gap-2 mb-2">
+          <h3 class="text-xs font-extrabold uppercase tracking-wider text-slate-700 flex items-center gap-1.5">
+            <i class="fa-solid fa-list-ol text-blue-600"></i> Classement Risque Flash Flood
+          </h3>
+          <input type="text" id="station-search" oninput="renderStationsList()" placeholder="Rechercher ville, oued, barrage..."
+            class="px-2.5 py-1 text-xs bg-white border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-hidden w-44" />
+        </div>
+
+        <div id="stations-ranking-list" class="space-y-1.5 overflow-y-auto pr-0.5">
+          <!-- Injecté dynamiquement par JS -->
+        </div>
+      </div>
+    </aside>
+  </main>
+
+  <!-- ==================== 4. MODALE BULLETIN DE VIGILANCE IMPRIMABLE ==================== -->
+  <div id="bulletin-modal" class="hidden fixed inset-0 z-[1000] bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-6">
+    <div class="bg-white rounded-2xl shadow-2xl border border-slate-300 max-w-4xl w-full max-h-[90vh] flex flex-col overflow-hidden">
+      <!-- Header Modale -->
+      <div class="px-5 py-3.5 bg-slate-900 text-white flex items-center justify-between">
+        <div class="flex items-center gap-2.5">
+          <i class="fa-solid fa-file-contract text-emerald-400 text-lg"></i>
+          <h3 class="font-bold text-sm sm:text-base">Bulletin Spécial de Vigilance Hydrométéorologique (DPAI)</h3>
+        </div>
+        <div class="flex items-center gap-2">
+          <button onclick="copyBulletinText()" class="px-3 py-1.5 rounded-lg bg-slate-700 hover:bg-slate-600 text-xs font-semibold flex items-center gap-1.5 cursor-pointer">
+            <i class="fa-regular fa-copy"></i> Copier
+          </button>
+          <button onclick="window.print()" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-xs font-bold flex items-center gap-1.5 cursor-pointer">
+            <i class="fa-solid fa-print"></i> Imprimer / PDF
+          </button>
+          <button onclick="closeBulletinModal()" class="p-1.5 text-slate-400 hover:text-white cursor-pointer">
+            <i class="fa-solid fa-xmark text-lg"></i>
+          </button>
+        </div>
+      </div>
+
+      <!-- Corps du Bulletin (Zone Imprimable) -->
+      <div id="bulletin-print-area" class="p-5 sm:p-7 overflow-y-auto space-y-4 text-sm text-slate-800">
+        <!-- Contenu généré dynamiquement -->
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Notification -->
+  <div id="toast-box" class="hidden fixed bottom-5 right-5 z-[1100] bg-slate-900 text-white px-4 py-2.5 rounded-xl shadow-xl border border-slate-700 text-xs font-semibold flex items-center gap-2">
+    <i id="toast-icon" class="fa-solid fa-circle-check text-emerald-400"></i>
+    <span id="toast-msg">Notification</span>
+  </div>
+
+  <!-- ==================== SCRIPT PRINCIPAL WEBGIS & HYDROMÉTÉO ==================== -->
+  <script>
+    /**
+     * =========================================================================
+     * 1. RÉSEAU HYDROMÉTÉOROLOGIQUE MAROC (12 RÉGIONS / 10 ABH) & AFRIQUE DU NORD
+     * =========================================================================
+     */
+    const INITIAL_STATIONS = [
+      // --- ABH Loukkos (Tanger-Tétouan-Al Hoceïma) ---
+      { id: 'st-tanger', name: 'Tanger - Oued Mghogha', region: 'Tanger-Tétouan-Al Hoceïma', basin: 'ABH Loukkos', type: 'Ville / Centre', lat: 35.7595, lon: -5.8340, alt: 25 },
+      { id: 'st-tetouan', name: 'Tétouan - Oued Martil', region: 'Tanger-Tétouan-Al Hoceïma', basin: 'ABH Loukkos', type: 'Station Hydro', lat: 35.5785, lon: -5.3684, alt: 90 },
+      { id: 'st-chefchaouen', name: 'Chefchaouen - Rif Occidental', region: 'Tanger-Tétouan-Al Hoceïma', basin: 'ABH Loukkos', type: 'Point Noir / Radier', lat: 35.1688, lon: -5.2636, alt: 564 },
+      { id: 'st-oued-makhazine', name: 'Barrage Oued El Makhazine (Ksar El Kébir)', region: 'Tanger-Tétouan-Al Hoceïma', basin: 'ABH Loukkos', type: 'Barrage', lat: 35.0185, lon: -5.8412, alt: 68 },
+      { id: 'st-alhoceima', name: 'Al Hoceïma - Oued Nekor', region: 'Tanger-Tétouan-Al Hoceïma', basin: 'ABH Loukkos', type: 'Station Hydro', lat: 35.2493, lon: -3.9371, alt: 35 },
+
+      // --- ABH Moulouya (Oriental) ---
+      { id: 'st-nador', name: 'Nador - Lagune Marchica & Oued Selouane', region: 'Oriental', basin: 'ABH Moulouya', type: 'Point Noir / Radier', lat: 35.1681, lon: -2.9335, alt: 12 },
+      { id: 'st-oujda', name: 'Oujda - Oued Isly', region: 'Oriental', basin: 'ABH Moulouya', type: 'Ville / Centre', lat: 34.6814, lon: -1.9086, alt: 470 },
+      { id: 'st-berkane', name: 'Berkane - Basse Moulouya', region: 'Oriental', basin: 'ABH Moulouya', type: 'Station Hydro', lat: 34.9200, lon: -2.3200, alt: 150 },
+      { id: 'st-guercif', name: 'Guercif - Confluence Moulouya-Melloulou', region: 'Oriental', basin: 'ABH Moulouya', type: 'Station Hydro', lat: 34.2257, lon: -3.3536, alt: 365 },
+      { id: 'st-figuig', name: 'Figuig - Hauts Plateaux & Oued Zousfana', region: 'Oriental', basin: 'ABH Moulouya', type: 'Point Noir / Radier', lat: 32.1089, lon: -1.2286, alt: 900 },
+
+      // --- ABH Sebou (Fès-Meknès & Rabat-Salé-Kénitra Nord) ---
+      { id: 'st-fes', name: 'Fès - Oued Fès & Oued Sebou', region: 'Fès-Meknès', basin: 'ABH Sebou', type: 'Ville / Centre', lat: 34.0181, lon: -5.0078, alt: 410 },
+      { id: 'st-meknes', name: 'Meknès - Oued Boufekrane', region: 'Fès-Meknès', basin: 'ABH Sebou', type: 'Ville / Centre', lat: 33.8935, lon: -5.5473, alt: 550 },
+      { id: 'st-taza', name: 'Taza - Couloir Taza & Oued Inaouène', region: 'Fès-Meknès', basin: 'ABH Sebou', type: 'Point Noir / Radier', lat: 34.2133, lon: -4.0103, alt: 510 },
+      { id: 'st-ifrane', name: 'Ifrane - Moyen Atlas (Château d\'eau)', region: 'Fès-Meknès', basin: 'ABH Sebou', type: 'Station Hydro', lat: 33.5228, lon: -5.1110, alt: 1665 },
+      { id: 'st-wahda', name: 'Barrage Al Wahda (Oued Ouergha)', region: 'Fès-Meknès', basin: 'ABH Sebou', type: 'Barrage', lat: 34.6012, lon: -5.2035, alt: 165 },
+      { id: 'st-kenitra', name: 'Kénitra - Plaine du Gharb & Estuaire Sebou', region: 'Rabat-Salé-Kénitra', basin: 'ABH Sebou', type: 'Station Hydro', lat: 34.2610, lon: -6.5802, alt: 14 },
+
+      // --- ABH Bouregreg-Chaouia (Rabat-Salé-Kénitra & Casablanca-Settat) ---
+      { id: 'st-rabat', name: 'Rabat-Salé - Estuaire Bouregreg', region: 'Rabat-Salé-Kénitra', basin: 'ABH Bouregreg-Chaouia', type: 'Ville / Centre', lat: 34.0209, lon: -6.8416, alt: 35 },
+      { id: 'st-smba', name: 'Barrage Sidi Mohammed Ben Abdellah', region: 'Rabat-Salé-Kénitra', basin: 'ABH Bouregreg-Chaouia', type: 'Barrage', lat: 33.9380, lon: -6.7520, alt: 65 },
+      { id: 'st-khemisset', name: 'Khémisset - Oued Beht & Zemmour', region: 'Rabat-Salé-Kénitra', basin: 'ABH Bouregreg-Chaouia', type: 'Station Hydro', lat: 33.8240, lon: -6.0663, alt: 405 },
+      { id: 'st-casablanca', name: 'Casablanca - Oued Bouskoura & Littoral', region: 'Casablanca-Settat', basin: 'ABH Bouregreg-Chaouia', type: 'Ville / Centre', lat: 33.5731, lon: -7.5898, alt: 27 },
+      { id: 'st-mohammedia', name: 'Mohammédia - Oued El Maleh', region: 'Casablanca-Settat', basin: 'ABH Bouregreg-Chaouia', type: 'Point Noir / Radier', lat: 33.6866, lon: -7.3830, alt: 15 },
+      { id: 'st-settat', name: 'Settat - Oued Boumoussa (Chaouia)', region: 'Casablanca-Settat', basin: 'ABH Bouregreg-Chaouia', type: 'Point Noir / Radier', lat: 33.0010, lon: -7.6166, alt: 370 },
+
+      // --- ABH Oum Er-Rbia (Béni Mellal-Khénifra & Doukkala) ---
+      { id: 'st-benimellal', name: 'Béni Mellal - Piémont Haut Atlas', region: 'Béni Mellal-Khénifra', basin: 'ABH Oum Er-Rbia', type: 'Ville / Centre', lat: 32.3373, lon: -6.3498, alt: 525 },
+      { id: 'st-khenifra', name: 'Khénifra - Haut Oum Er-Rbia', region: 'Béni Mellal-Khénifra', basin: 'ABH Oum Er-Rbia', type: 'Station Hydro', lat: 32.9394, lon: -5.6686, alt: 830 },
+      { id: 'st-binelouidane', name: 'Barrage Bin El Ouidane (Oued El Abid)', region: 'Béni Mellal-Khénifra', basin: 'ABH Oum Er-Rbia', type: 'Barrage', lat: 32.1055, lon: -6.4632, alt: 810 },
+      { id: 'st-eljadida', name: 'El Jadida - Azemmour (Embouchure Oum Er-Rbia)', region: 'Casablanca-Settat', basin: 'ABH Oum Er-Rbia', type: 'Station Hydro', lat: 33.2316, lon: -8.5007, alt: 18 },
+
+      // --- ABH Tensift (Marrakech-Safi) ---
+      { id: 'st-marrakech', name: 'Marrakech - Oued Issil & Tensift', region: 'Marrakech-Safi', basin: 'ABH Tensift', type: 'Ville / Centre', lat: 31.6295, lon: -7.9811, alt: 466 },
+      { id: 'st-ourika', name: 'Vallée de l\'Ourika - Setti Fatma (Haut Atlas)', region: 'Marrakech-Safi', basin: 'ABH Tensift', type: 'Point Noir / Radier', lat: 31.2245, lon: -7.6752, alt: 1480 },
+      { id: 'st-asni', name: 'Asni - Oued Rhiraya (Toubkal)', region: 'Marrakech-Safi', basin: 'ABH Tensift', type: 'Point Noir / Radier', lat: 31.2485, lon: -7.9815, alt: 1180 },
+      { id: 'st-safi', name: 'Safi - Oued Châaba', region: 'Marrakech-Safi', basin: 'ABH Tensift', type: 'Ville / Centre', lat: 32.2994, lon: -9.2372, alt: 45 },
+      { id: 'st-essaouira', name: 'Essaouira - Oued Ksob', region: 'Marrakech-Safi', basin: 'ABH Tensift', type: 'Station Hydro', lat: 31.5085, lon: -9.7595, alt: 15 },
+
+      // --- ABH Souss-Massa ---
+      { id: 'st-agadir', name: 'Agadir - Estuaire Oued Souss', region: 'Souss-Massa', basin: 'ABH Souss-Massa', type: 'Ville / Centre', lat: 30.4278, lon: -9.5981, alt: 28 },
+      { id: 'st-taroudant', name: 'Taroudant - Oued Souss & Oued Ouaâr', region: 'Souss-Massa', basin: 'ABH Souss-Massa', type: 'Point Noir / Radier', lat: 30.4703, lon: -8.8770, alt: 255 },
+      { id: 'st-tiznit', name: 'Tiznit - Oued Massa & Anti-Atlas', region: 'Souss-Massa', basin: 'ABH Souss-Massa', type: 'Station Hydro', lat: 29.6974, lon: -9.7316, alt: 245 },
+      { id: 'st-youssefbentachfine', name: 'Barrage Youssef Ben Tachfine', region: 'Souss-Massa', basin: 'ABH Souss-Massa', type: 'Barrage', lat: 29.8450, lon: -9.4950, alt: 115 },
+
+      // --- ABH Guir-Ziz-Rhéris (Drâa-Tafilalet Est) ---
+      { id: 'st-errachidia', name: 'Errachidia - Oued Ziz & Barrage Hassan Addakhil', region: 'Drâa-Tafilalet', basin: 'ABH Guir-Ziz-Rhéris', type: 'Barrage', lat: 31.9314, lon: -4.4266, alt: 1030 },
+      { id: 'st-midelt', name: 'Midelt - Haut Atlas Oriental (Oued Outat)', region: 'Drâa-Tafilalet', basin: 'ABH Guir-Ziz-Rhéris', type: 'Station Hydro', lat: 32.6852, lon: -4.7451, alt: 1508 },
+      { id: 'st-tinghir', name: 'Tinghir - Gorges du Todgha & Rhéris', region: 'Drâa-Tafilalet', basin: 'ABH Guir-Ziz-Rhéris', type: 'Point Noir / Radier', lat: 31.5147, lon: -5.5328, alt: 1340 },
+      { id: 'st-merzouga', name: 'Merzouga - Erfoud (Bas Ziz / Tafilalet)', region: 'Drâa-Tafilalet', basin: 'ABH Guir-Ziz-Rhéris', type: 'Point Noir / Radier', lat: 31.0802, lon: -4.0134, alt: 720 },
+
+      // --- ABH Drâa-Oued Noun (Ouarzazate, Zagora, Tata, Guelmim) ---
+      { id: 'st-ouarzazate', name: 'Ouarzazate - Barrage Mansour Eddahbi', region: 'Drâa-Tafilalet', basin: 'ABH Drâa-Oued Noun', type: 'Barrage', lat: 30.9189, lon: -6.8934, alt: 1150 },
+      { id: 'st-zagora', name: 'Zagora - Vallée du Moyen Drâa', region: 'Drâa-Tafilalet', basin: 'ABH Drâa-Oued Noun', type: 'Point Noir / Radier', lat: 30.3324, lon: -5.8384, alt: 730 },
+      { id: 'st-tata', name: 'Tata - Oued Tata & Bani (Zone Crue Éclair)', region: 'Souss-Massa', basin: 'ABH Drâa-Oued Noun', type: 'Point Noir / Radier', lat: 29.7428, lon: -7.9725, alt: 670 },
+      { id: 'st-guelmim', name: 'Guelmim - Oued Noun & Oued Sayad', region: 'Guelmim-Oued Noun', basin: 'ABH Drâa-Oued Noun', type: 'Point Noir / Radier', lat: 28.9870, lon: -10.0574, alt: 290 },
+      { id: 'st-tantan', name: 'Tan-Tan - Bas Drâa & Oued Chbika', region: 'Guelmim-Oued Noun', basin: 'ABH Drâa-Oued Noun', type: 'Station Hydro', lat: 28.4380, lon: -11.1032, alt: 55 },
+
+      // --- ABH Sakia El Hamra - Oued Ed-Dahab (Provinces du Sud) ---
+      { id: 'st-laayoune', name: 'Laâyoune - Oued Sakia El Hamra', region: 'Laâyoune-Sakia El Hamra', basin: 'ABH Sakia El Hamra-Oued Ed-Dahab', type: 'Ville / Centre', lat: 27.1536, lon: -13.2033, alt: 65 },
+      { id: 'st-smara', name: 'Smara - Oued Selouane & Sakia El Hamra', region: 'Laâyoune-Sakia El Hamra', basin: 'ABH Sakia El Hamra-Oued Ed-Dahab', type: 'Point Noir / Radier', lat: 26.7384, lon: -11.6719, alt: 185 },
+      { id: 'st-dakhla', name: 'Dakhla - Péninsule Oued Ed-Dahab', region: 'Dakhla-Oued Ed-Dahab', basin: 'ABH Sakia El Hamra-Oued Ed-Dahab', type: 'Ville / Centre', lat: 23.6848, lon: -15.9570, alt: 12 },
+      { id: 'st-aousserd', name: 'Aousserd - Sebkhas & Oueds Sahariens', region: 'Dakhla-Oued Ed-Dahab', basin: 'ABH Sakia El Hamra-Oued Ed-Dahab', type: 'Point Noir / Radier', lat: 22.5522, lon: -14.3256, alt: 280 },
+
+      // --- Points de Veille Régionaux Afrique du Nord (Algérie, Tunisie, Mauritanie) ---
+      { id: 'st-alger', name: 'Alger - Oued El Harrach (Algérie)', region: 'Algérie Nord', basin: 'Nord-Afrique', type: 'Ville / Centre', lat: 36.7538, lon: 3.0588, alt: 30 },
+      { id: 'st-oran', name: 'Oran - Sebkha & Littoral Ouest (Algérie)', region: 'Algérie Ouest', basin: 'Nord-Afrique', type: 'Ville / Centre', lat: 35.6969, lon: -0.6331, alt: 95 },
+      { id: 'st-bechar', name: 'Béchar - Oued Saoura & Guir (Algérie)', region: 'Algérie Sud-Ouest', basin: 'Nord-Afrique', type: 'Point Noir / Radier', lat: 31.6167, lon: -2.2167, alt: 747 },
+      { id: 'st-tindouf', name: 'Tindouf - Hamada du Drâa (Algérie)', region: 'Algérie Sud-Ouest', basin: 'Nord-Afrique', type: 'Station Hydro', lat: 27.6711, lon: -8.1474, alt: 400 },
+      { id: 'st-tunis', name: 'Tunis - Basse Vallée de la Medjerda (Tunisie)', region: 'Tunisie Nord', basin: 'Nord-Afrique', type: 'Ville / Centre', lat: 36.8065, lon: 10.1815, alt: 15 },
+      { id: 'st-gabes', name: 'Gabès - Oueds du Sud Tunisien (Tunisie)', region: 'Tunisie Sud', basin: 'Nord-Afrique', type: 'Point Noir / Radier', lat: 33.8815, lon: 10.0982, alt: 12 },
+      { id: 'st-nouakchott', name: 'Nouakchott - Littoral & Aftout (Mauritanie)', region: 'Mauritanie', basin: 'Nord-Afrique', type: 'Ville / Centre', lat: 18.0735, lon: -15.9582, alt: 5 },
+      { id: 'st-zouerate', name: 'Zouérat - Tiris Zemmour (Mauritanie)', region: 'Mauritanie Nord', basin: 'Nord-Afrique', type: 'Station Hydro', lat: 22.7354, lon: -12.4713, alt: 380 }
+    ];
+
+    /**
+     * =========================================================================
+     * 2. ÉTAT GLOBAL DE L'APPLICATION
+     * =========================================================================
+     */
+    const SIG_LAYER_DATA = {"format":"Hydro_Alerte_SIG_Maroc","version":2,"description":"Données partagées Hydro Alerte + SIG Maroc : 124 barrages, 302 stations SIG, 56 stations de prévision (GFS Open-Meteo sans CAPE), 14 oueds et 10 bassins ABH.","barrages":[{"name":"Bge JOUMOUA","agence":"LOUKKOS","oued":"JOUMOUA","province":"AL HOCEIMA","capacite":"6.5","hauteur":"57.0","annee":"N/A","lat":34.927173,"lon":-4.322541},{"name":"Bge AL HIMER","agence":"BOUREGREG","oued":"Al Himer","province":"SETTAT","capacite":"14.0","hauteur":"45.0","annee":"2007","lat":33.097453,"lon":-7.330117},{"name":"Bge BATMAT R'MA","agence":"MOULOUYA","oued":"Ain Hamou","province":"TAOURIRT","capacite":"0.8","hauteur":"20.0","annee":"1987","lat":34.290772,"lon":-2.864431},{"name":"Bge IMI LHAD","agence":"TENSIFT","oued":"Zeddir","province":"ESSAOUIRA","capacite":"0.4","hauteur":"23.0","annee":"1987","lat":31.246487,"lon":-9.623324},{"name":"Bge KHENG EL H'DA","agence":"MOULOUYA","oued":"Marbouha","province":"JERRADA","capacite":"3.8","hauteur":"15.0","annee":"1986","lat":33.605371,"lon":-2.911562},{"name":"Bge HAMMOU OURZAG","agence":"ZIZ GUIR RHERISS","oued":"H.Regaz","province":"ZIZ GUIR RHERISS","capacite":"1.6","hauteur":"14.0","annee":"1986","lat":32.730911,"lon":-2.567305},{"name":"Bge AIT OUARDA","agence":"OUM ER RBIA","oued":"El Abid","province":"AZILAL","capacite":"4.0","hauteur":"43.0","annee":"1953","lat":32.110734,"lon":-6.512212},{"name":"Bge BOUTAARICHT","agence":"ZIZ GUIR RHERISS","oued":"Boutaaricht","province":"ZIZ GUIR RHERISS","capacite":"0.7","hauteur":"18.0","annee":"1986","lat":32.310305,"lon":-4.099441},{"name":"Bge AOULOUZ","agence":"SOUSS MASSA","oued":"SOUSS","province":"TAROUDANT","capacite":"110.0","hauteur":"79.0","annee":"N/A","lat":30.69316,"lon":-8.136131},{"name":"Bge MOHAMMED V","agence":"MOULOUYA","oued":"MOULOUYA","province":"TAOURIRT","capacite":"730.0","hauteur":"64.0","annee":"1967","lat":34.663017,"lon":-2.937793},{"name":"Bge MECHRA HOMADI","agence":"MOULOUYA","oued":"Moulouya","province":"TAOURIRT","capacite":"42.0","hauteur":"57.0","annee":"1955","lat":34.736099,"lon":-2.804626},{"name":"Bge ACHBAROU","agence":"ZIZ GUIR RHERISS","oued":"Gaïz","province":"ZIZ GUIR RHERISS","capacite":"1.0","hauteur":"20.0","annee":"1986","lat":31.154051,"lon":-5.091257},{"name":"Bge AKKEROUZ","agence":"ZIZ GUIR RHERISS","oued":"N oukrouz","province":"ZIZ GUIR RHERISS","capacite":"0.65","hauteur":"24.0","annee":"1986","lat":31.467105,"lon":-4.878768},{"name":"Bge BOUKERDANE","agence":"MOULOUYA","oued":"Boukerdane","province":"BOULMANE","capacite":"0.5","hauteur":"22.0","annee":"1986","lat":32.708615,"lon":-4.112775},{"name":"Bge TIZGUITE AVAL","agence":"SEBOU","oued":"Tizguit","province":"IFRANE","capacite":"0.12","hauteur":"18.0","annee":"1987","lat":33.518301,"lon":-5.091662},{"name":"Bge HASSAN II","agence":"MOULOUYA","oued":"MOULOUYA","province":"KHENIFRA","capacite":"400.0","hauteur":"115.0","annee":"2006","lat":32.789549,"lon":-4.769616},{"name":"Bge IMIN EL KHENG","agence":"SOUSS MASSA","oued":"OUED BERHIL","province":"TAROUDANT","capacite":"12.0","hauteur":"39.0","annee":"1993","lat":30.66796,"lon":-8.532078},{"name":"Bge ZEMRINE","agence":"BOUREGREG","oued":"ZEMRANE","province":"KHOURIBGA","capacite":"0.6","hauteur":"20.0","annee":"N/A","lat":32.996166,"lon":-6.829564},{"name":"Bge MOULAY ABDELLAH","agence":"SOUSS MASSA","oued":"OUGGAR","province":"TAROUDANT","capacite":"110.0","hauteur":"65.0","annee":"2002","lat":30.761189,"lon":-9.68267},{"name":"Bge ALI THELAT","agence":"LOUKKOS","oued":"Lao","province":"TETOUAN","capacite":"30.0","hauteur":"36.0","annee":"1935","lat":35.245796,"lon":-5.290718},{"name":"Bge IMAOUENE","agence":"SOUSS MASSA","oued":"Imaouene","province":"TIZNIT","capacite":"0.25","hauteur":"23.0","annee":"1992","lat":29.224073,"lon":-9.712973},{"name":"Bge AGHERGHIS","agence":"SOUSS MASSA","oued":"Assif Netfella","province":"TIZNIT","capacite":"0.3","hauteur":"24.0","annee":"1992","lat":29.22634,"lon":-9.726455},{"name":"Bge AL MASSIRA","agence":"OUM ER RBIA","oued":"OUM ER RBIA","province":"EL KELAA","capacite":"2760.0","hauteur":"82.0","annee":"1979","lat":32.475178,"lon":-7.637423},{"name":"Bge SIDI SAID MAACHOU","agence":"OUM ER RBIA","oued":"Oum Er Rbia","province":"SETTAT","capacite":"2.0","hauteur":"29.0","annee":"1929","lat":33.143374,"lon":-8.107043},{"name":"Bge AL WAHDA","agence":"SEBOU","oued":"OUERGHA","province":"CHEFCHAOUEN","capacite":"3800.0","hauteur":"88.0","annee":"1997","lat":34.599139,"lon":-5.204666},{"name":"Bge 9 AVRIL","agence":"LOUKKOS","oued":"HACHEF","province":"TANGER","capacite":"300.0","hauteur":"52.0","annee":"1995","lat":35.531186,"lon":-5.835377},{"name":"Bge AMAN SEYERNINE","agence":"SEBOU","oued":"Dfali","province":"IFRANE","capacite":"0.35","hauteur":"16.0","annee":"1987","lat":33.601332,"lon":-5.426425},{"name":"Bge HASSAN 1ER","agence":"OUM ER RBIA","oued":"LAKHDAR","province":"AZILAL","capacite":"262.5","hauteur":"145.0","annee":"1986","lat":31.814369,"lon":-6.823281},{"name":"Bge SMIR","agence":"LOUKKOS","oued":"SMIR","province":"TETOUAN","capacite":"43.5","hauteur":"45.0","annee":"1991","lat":35.683727,"lon":-5.384008},{"name":"Bge MANSOUR EDDAHBI","agence":"SOUSS MASSA","oued":"DRAA","province":"OUARZAZATE","capacite":"529.0","hauteur":"70.0","annee":"1972","lat":30.912442,"lon":-6.759687},{"name":"Bge TAGHDOUT","agence":"SOUSS MASSA","oued":"Amara","province":"AZILAL","capacite":"3.0","hauteur":"26.0","annee":"1956","lat":30.620462,"lon":-7.320157},{"name":"Bge REG AOUIN KORA","agence":"ZIZ GUIR RHERISS","oued":"Tamlihat","province":"TIZNIT","capacite":"1.2","hauteur":"16.0","annee":"2005","lat":32.910068,"lon":-3.769621},{"name":"Bge AZIB DOUIRANI","agence":"TENSIFT","oued":"Douirani","province":"CHICHAOUA","capacite":"0.6","hauteur":"16.0","annee":"1987","lat":31.463866,"lon":-8.838753},{"name":"Bge SAHLA","agence":"SEBOU","oued":"Sahla","province":"TAZA","capacite":"62.0","hauteur":"55.0","annee":"1994","lat":34.564863,"lon":-4.669544},{"name":"Bge EL MALEH AMONT","agence":"BOUREGREG","oued":"EL MALEH","province":"KHEMISSET","capacite":"80.0","hauteur":"50.0","annee":"N/A","lat":33.504758,"lon":-7.341802},{"name":"Bge BOUHOUDA","agence":"SEBOU","oued":"S'ra","province":"TAZA","capacite":"55.0","hauteur":"55.0","annee":"1998","lat":34.609878,"lon":-4.564766},{"name":"Bge OUED EL MAKHAZINE","agence":"LOUKKOS","oued":"LOUKKOS","province":"AL HOCEIMA","capacite":"773.0","hauteur":"67.0","annee":"1979","lat":34.942263,"lon":-5.838413},{"name":"Bge GARDE DU LOUKKOS","agence":"LOUKKOS","oued":"LOUKKOS","province":"LARACHE","capacite":"4.0","hauteur":"9.0","annee":"1981","lat":35.154767,"lon":-6.0875},{"name":"Bge KASBA TADLA","agence":"OUM ER RBIA","oued":"Oum Er Rbia","province":"BENI MELLAL","capacite":"0.1","hauteur":"12.0","annee":"1929","lat":32.572924,"lon":-6.239985},{"name":"Bge IDRISS 1ER","agence":"SEBOU","oued":"Inaouène","province":"TAZA","capacite":"1186.0","hauteur":"72.0","annee":"1973","lat":34.165407,"lon":-4.750409},{"name":"Bge MOUILLAH","agence":"OUM ER RBIA","oued":"Mouillah","province":"KHOURIBGA","capacite":"0.5","hauteur":"16.0","annee":"1987","lat":32.809059,"lon":-6.388573},{"name":"Bge BENI SMIR","agence":"OUM ER RBIA","oued":"Oued Zem","province":"KHOURIBGA","capacite":"1.0","hauteur":"16.0","annee":"1986","lat":32.77816,"lon":-6.569751},{"name":"Bge SI MIARI","agence":"OUM ER RBIA","oued":"Takhzrit","province":"BENI MELLAL","capacite":"1.1","hauteur":"21.0","annee":"1986","lat":32.658645,"lon":-6.396165},{"name":"Bge SIDI DRISS","agence":"OUM ER RBIA","oued":"LAKHDAR","province":"EL KELAA","capacite":"7.0","hauteur":"42.0","annee":"1984","lat":31.845683,"lon":-7.078019},{"name":"Bge HASSAN ADDAKHIL","agence":"ZIZ GUIR RHERISS","oued":"ZIZ","province":"ERRACHIDIA","capacite":"347.0","hauteur":"85.0","annee":"1971","lat":31.990433,"lon":-4.462897},{"name":"Bge MOUKHTAR SOUSSI","agence":"SOUSS MASSA","oued":"CHAKOUKANE","province":"TAROUDANT","capacite":"50.0","hauteur":"62.0","annee":"2002","lat":30.7347,"lon":-7.980252},{"name":"Bge MELLAH","agence":"BOUREGREG","oued":"MELLAH","province":"KHEMISSET","capacite":"8.8","hauteur":"33.0","annee":"1931","lat":33.506865,"lon":-7.339695},{"name":"Bge S.M.B ABDELLAH","agence":"BOUREGREG","oued":"BOUREGREG","province":"RABAT","capacite":"974.0","hauteur":"99.0","annee":"1974","lat":33.934975,"lon":-6.748691},{"name":"Bge DAOURAT","agence":"OUM ER RBIA","oued":"Oum Er Rbia","province":"SETTAT","capacite":"9.5","hauteur":"40.0","annee":"1950","lat":32.935895,"lon":-8.063209},{"name":"Bge LALLA TAKERKOUST","agence":"TENSIFT","oued":"N FIS","province":"EL HAOUZ","capacite":"69.0","hauteur":"71.0","annee":"1935","lat":31.354499,"lon":-8.136009},{"name":"Bge NAKHLA","agence":"LOUKKOS","oued":"NAKHLA","province":"TETOUAN","capacite":"5.7","hauteur":"46.0","annee":"1961","lat":35.445884,"lon":-5.408277},{"name":"Bge YOUSSEF BEN TACHFINE","agence":"SOUSS MASSA","oued":"MASSA","province":"TIZNIT","capacite":"303.5","hauteur":"85.0","annee":"1972","lat":29.84554,"lon":-9.49562},{"name":"Bge AJRAS","agence":"LOUKKOS","oued":"Ajras","province":"LARACHE","capacite":"3.0","hauteur":"18.0","annee":"1969","lat":35.298977,"lon":-5.492899},{"name":"Bge IBN BATOUTA","agence":"LOUKKOS","oued":"M HARHAR","province":"TANGER","capacite":"38.5","hauteur":"30.0","annee":"1977","lat":35.641856,"lon":-5.732755},{"name":"Bge EL KANSERA","agence":"SEBOU","oued":"Beht","province":"KHEMISSET","capacite":"265.0","hauteur":"68.0","annee":"1935","lat":34.03861,"lon":-5.90643},{"name":"Bge SIDI CHAHED","agence":"SEBOU","oued":"Mikkès","province":"FES","capacite":"170.0","hauteur":"60.0","annee":"1997","lat":34.10493,"lon":-5.317089},{"name":"Bge ALLAL AL FASSI","agence":"SEBOU","oued":"Sebou","province":"SEFROU","capacite":"81.5","hauteur":"61.0","annee":"1990","lat":33.931586,"lon":-4.677308},{"name":"Bge ARABAT","agence":"MOULOUYA","oued":"Arabet","province":"AL HOCEIMA","capacite":"1.7","hauteur":"17.0","annee":"1995","lat":35.017454,"lon":-2.878312},{"name":"Bge ASFALOU","agence":"SEBOU","oued":"Asfalou","province":"TAZA","capacite":"317.0","hauteur":"112.0","annee":"2000","lat":34.633856,"lon":-4.190263},{"name":"Bge AHL SOUSS","agence":"SOUSS MASSA","oued":"IZIG","province":"TIZNIT","capacite":"5.0","hauteur":"49.0","annee":"2005","lat":30.058872,"lon":-9.109872},{"name":"Bge AGGAY","agence":"SEBOU","oued":"Aggay","province":"SEFROU","capacite":"1.25","hauteur":"40.0","annee":"1995","lat":33.800484,"lon":-4.88311},{"name":"Bge AKKA N'OUSIKIS","agence":"ZIZ GUIR RHERISS","oued":"N'oussikis","province":"AZILAL","capacite":"1.0","hauteur":"45.0","annee":"1986","lat":31.6512,"lon":-5.8541},{"name":"Bge MAHRAZ","agence":"SEBOU","oued":"El Mahraz","province":"SEFROU","capacite":"0.6","hauteur":"17.0","annee":"1992","lat":33.967652,"lon":-4.969787},{"name":"Bge IMI LARBAA","agence":"TENSIFT","oued":"Tighizrit","province":"EL KELAA","capacite":"0.8","hauteur":"16.0","annee":"1985","lat":31.595483,"lon":-7.62426},{"name":"Bge GARDE DU SEBOU","agence":"SEBOU","oued":"SEBOU","province":"KENITRA","capacite":"40.0","hauteur":"18.0","annee":"1991","lat":34.488215,"lon":-6.412677},{"name":"Bge IMFOUT","agence":"OUM ER RBIA","oued":"Oum Er Rbia","province":"EL KELAA","capacite":"27.0","hauteur":"50.0","annee":"1944","lat":32.724922,"lon":-7.926613},{"name":"Bge BINE EL OUIDANE","agence":"OUM ER RBIA","oued":"EL ABID","province":"AZILAL","capacite":"1384.0","hauteur":"133.0","annee":"1953","lat":32.106657,"lon":-6.463413},{"name":"Bge ROKNET NAAM","agence":"MOULOUYA","oued":"Roknet Naam","province":"FIGUIG","capacite":"2.5","hauteur":"17.5","annee":"2003","lat":32.456905,"lon":-1.695408},{"name":"Bge SAFI","agence":"OUM ER RBIA","oued":"Asmine ou Sahim","province":"SAFI","capacite":"2.0","hauteur":"18.0","annee":"1965","lat":32.324413,"lon":-9.187319},{"name":"Bge SEHB EL KHYAT","agence":"MOULOUYA","oued":"Sehb el Khayat","province":"FIGUIG","capacite":"0.56","hauteur":"16.5","annee":"2003","lat":32.659481,"lon":-1.990976},{"name":"Bge BAAJ","agence":"MOULOUYA","oued":"BAAJ","province":"NADOR","capacite":"0.45","hauteur":"18.5","annee":"2002","lat":35.103903,"lon":-3.314548},{"name":"Bge DRAA LAGRAGRA","agence":"TENSIFT","oued":"Jmamla","province":"CHICHAOUA","capacite":"4.3","hauteur":"24.0","annee":"2003","lat":31.821403,"lon":-8.615302},{"name":"Bge DOUISS","agence":"ZIZ GUIR RHERISS","oued":"Douiss","province":"ERRACHIDIA","capacite":"0.95","hauteur":"21.0","annee":"1992","lat":31.91179,"lon":-3.511927},{"name":"Bge BOUBAGRA","agence":"OUM ER RBIA","oued":"Boubagra","province":"KHOURIBGA","capacite":"1.8","hauteur":"21.0","annee":"2002","lat":32.7825,"lon":-6.261203},{"name":"Bge OULAD ABBES","agence":"TENSIFT","oued":"El Hanneguiri","province":"CHICHAOUA","capacite":"0.9","hauteur":"15.5","annee":"2001","lat":31.965706,"lon":-8.459632},{"name":"Bge AIT MESSAOUD","agence":"OUM ER RBIA","oued":"OUM RBIA","province":"BENI MELLAL","capacite":"13.0","hauteur":"34.0","annee":"2002","lat":32.622891,"lon":-6.186099},{"name":"Bge AHMED EL HANSALI","agence":"OUM ER RBIA","oued":"OUM RBIA","province":"BENI MELLAL","capacite":"740.0","hauteur":"101.0","annee":"2002","lat":32.693886,"lon":-5.888045},{"name":"Bge SAQUIA EL HAMRA","agence":"ZIZ GUIR RHERISS","oued":"SAQUIA EL HAMRA","province":"LAAYOUNE","capacite":"110.0","hauteur":"16.0","annee":"1995","lat":27.1425,"lon":-13.185},{"name":"Bge TAGUENZA","agence":"SOUSS MASSA","oued":"TAGUENZA","province":"TAROUDANT","capacite":"0.35","hauteur":"24.0","annee":"N/A","lat":30.481605,"lon":-9.39342},{"name":"Bge DKHILA","agence":"SOUSS MASSA","oued":"ISSEN","province":"TAROUDANT","capacite":"0.7","hauteur":"32.0","annee":"1986","lat":30.569474,"lon":-9.285399},{"name":"Bge BOUHOUTA","agence":"TENSIFT","oued":"Bouhouta","province":"CHICHAOUA","capacite":"0.9","hauteur":"19.0","annee":"2002","lat":32.000477,"lon":-8.816623},{"name":"Bge YAACOUB AL MANSOUR","agence":"TENSIFT","oued":"WIRGANE","province":"EL HAOUZ","capacite":"70.0","hauteur":"70.0","annee":"2008","lat":31.186992,"lon":-8.083687},{"name":"Bge TANGER-MED","agence":"LOUKKOS","oued":"RMEL","province":"FAHS-ANJRA","capacite":"25.0","hauteur":"80.0","annee":"2008","lat":35.875559,"lon":-5.484676},{"name":"Bge HASSAR","agence":"BOUREGREG","oued":"Hassar","province":"MEDIOUNA","capacite":"2.0","hauteur":"15.0","annee":"2005","lat":33.575691,"lon":-7.436059},{"name":"Bge TAMESNA","agence":"BOUREGREG","oued":"ZAMRINE","province":"SETTAT","capacite":"57.0","hauteur":"67.0","annee":"2006","lat":33.204554,"lon":-7.100686},{"name":"Bge S.M.B.SEL JAZOULI","agence":"TENSIFT","oued":"Igouzoulane","province":"ESSAOUIRA","capacite":"17.0","hauteur":"60.0","annee":"2008","lat":31.094688,"lon":-9.641872},{"name":"Bge SFA","agence":"SOUSS MASSA","oued":"SFA","province":"CHTOUKA","capacite":"0.6","hauteur":"17.0","annee":"N/A","lat":30.180865,"lon":-9.179848},{"name":"Bge M.H.B EL MEHDI","agence":"LOUKKOS","oued":"Raouz","province":"TETOUAN","capacite":"30.0","hauteur":"49.0","annee":"2005","lat":35.699901,"lon":-5.503275},{"name":"Bge TASKOURT","agence":"TENSIFT","oued":"ASSIF AL MAL","province":"CHICHAOUA","capacite":"25.5","hauteur":"74.5","annee":"2010","lat":31.1823,"lon":-8.471733},{"name":"Bge DOUISS FIGUIG","agence":"ZIZ GUIR RHERISS","oued":"ZELMOU","province":"FIGUIG","capacite":"2.4","hauteur":"23.0","annee":"N/A","lat":32.129708,"lon":-2.88642},{"name":"Bge OUED NAMOUS","agence":"MOULOUYA","oued":"NAMOUS","province":"FIGUIG","capacite":"1.5","hauteur":"17.6","annee":"N/A","lat":33.291161,"lon":-2.227508},{"name":"Bge EL MENZEL","agence":"MOULOUYA","oued":"El Manzel","province":"TAOURIRT","capacite":"0.16","hauteur":"18.0","annee":"1998","lat":34.900894,"lon":-2.275932},{"name":"Bge MOULAY YOUSSEF","agence":"OUM ER RBIA","oued":"TESSAOUT","province":"EL KELAA","capacite":"175.0","hauteur":"100.0","annee":"1969","lat":31.645173,"lon":-7.264453},{"name":"Bge BEN YAKHLEF","agence":"MOULOUYA","oued":"Béni Yakhlef","province":"TAOURIRT","capacite":"0.03","hauteur":"19.0","annee":"1997","lat":34.898816,"lon":-2.283122},{"name":"Bge GHARBIA","agence":"SEBOU","oued":"Ouergha","province":"TAZA","capacite":"0.75","hauteur":"22.0","annee":"1997","lat":34.460583,"lon":-4.824192},{"name":"Bge MAZER","agence":"BOUREGREG","oued":"Mazer","province":"SETTAT","capacite":"13.0","hauteur":"40.0","annee":"N/A","lat":33.091554,"lon":-7.417334},{"name":"Bge ESSAF","agence":"SEBOU","oued":"Essaf","province":"TAZA","capacite":"1.0","hauteur":"29.0","annee":"1991","lat":34.464518,"lon":-4.887848},{"name":"Bge JORF EL GHORAB","agence":"SEBOU","oued":"Jorf El Ghorab","province":"TAZA","capacite":"0.9","hauteur":"27.0","annee":"1991","lat":34.459262,"lon":-5.023398},{"name":"Bge TIZGUITE AMONT","agence":"SEBOU","oued":"Tizguite","province":"IFRANE","capacite":"0.3","hauteur":"16.0","annee":"1991","lat":33.511796,"lon":-5.08699},{"name":"Bge BLAD EL GAADA","agence":"SEBOU","oued":"BOUFEKRANE","province":"MEKNES","capacite":"2.9","hauteur":"30.0","annee":"N/A","lat":34.018735,"lon":-4.955617},{"name":"Bge SGHIR","agence":"LOUKKOS","oued":"Sghir","province":"TANGER","capacite":"2.3","hauteur":"15.0","annee":"1991","lat":35.697433,"lon":-5.825736},{"name":"Bge SABOUN","agence":"LOUKKOS","oued":"Saboun","province":"TANGER","capacite":"1.1","hauteur":"15.0","annee":"1991","lat":35.668023,"lon":-5.796886},{"name":"Bge TLET BOUBKER","agence":"MOULOUYA","oued":"Irhane","province":"DRIOUCH","capacite":"2.75","hauteur":"30.0","annee":"1986","lat":34.821757,"lon":-3.400103},{"name":"Bge AGAFAI","agence":"TENSIFT","oued":"Arissa","province":"MARRAKECH","capacite":"0.5","hauteur":"28.0","annee":"1986","lat":31.471003,"lon":-8.247983},{"name":"Bge KWACEM AVAL","agence":"OUM ER RBIA","oued":"Chguigua","province":"EL JADIDA","capacite":"3.0","hauteur":"12.0","annee":"1985","lat":33.123702,"lon":-7.984518},{"name":"Bge C.K EL GARNE","agence":"BOUREGREG","oued":"Tamedroust","province":"SETTAT","capacite":"33.0","hauteur":"55.0","annee":"N/A","lat":33.01946,"lon":-7.520626},{"name":"Bge ENJIL","agence":"MOULOUYA","oued":"Taghoucht","province":"BOULMANE","capacite":"12.0","hauteur":"35.0","annee":"1995","lat":33.227352,"lon":-4.630899},{"name":"Bge TIMI NOUTINE","agence":"OUM ER RBIA","oued":"TESSAOUT","province":"AZILAL","capacite":"5.5","hauteur":"45.0","annee":"1980","lat":31.665122,"lon":-7.257488},{"name":"Bge OUED ZA","agence":"MOULOUYA","oued":"ZA","province":"TAOURIRT","capacite":"226.0","hauteur":"65.0","annee":"1999","lat":34.207328,"lon":-2.641722},{"name":"Bge SIDI ALI","agence":"MOULOUYA","oued":"Sidi Ali","province":"JERRADA","capacite":"1.0","hauteur":"10.0","annee":"1985","lat":34.039165,"lon":-2.156838},{"name":"Bge ABDELMOUMEN","agence":"SOUSS MASSA","oued":"ISSEN","province":"TAROUDANT","capacite":"216.0","hauteur":"94.0","annee":"1981","lat":30.674857,"lon":-9.19941},{"name":"Bge MSAKHSKHA","agence":"MOULOUYA","oued":"Msakhskha","province":"JERRADA","capacite":"2.7","hauteur":"12.0","annee":"1985","lat":33.993185,"lon":-1.732835},{"name":"Bge BAB LOUTA","agence":"SEBOU","oued":"Bou Sbaa","province":"TAZA","capacite":"37.0","hauteur":"54.0","annee":"1999","lat":34.009309,"lon":-4.323636},{"name":"Bge TOUIZGUI REMZ","agence":"SOUSS MASSA","oued":"Bou Legmaden","province":"ASSA-ZAG","capacite":"78.0","hauteur":"18.0","annee":"2007","lat":28.407119,"lon":-9.215926},{"name":"Bge ARID","agence":"BOUREGREG","oued":"ARID","province":"KHEMISSET","capacite":"0.7","hauteur":"17.0","annee":"N/A","lat":33.516124,"lon":-6.606547},{"name":"Bge M.B.A. EL KHATTABI","agence":"LOUKKOS","oued":"NECKOR","province":"AL HOCEIMA","capacite":"33.6","hauteur":"40.0","annee":"1981","lat":35.082786,"lon":-3.81839},{"name":"Bge OUED ARICHA","agence":"BOUREGREG","oued":"Aricha","province":"SETTAT","capacite":"1.8","hauteur":"30.0","annee":"1990","lat":33.089279,"lon":-7.119351},{"name":"Bge TOUILTEST","agence":"BOUREGREG","oued":"Touiltest","province":"KHOURIBGA","capacite":"1.0","hauteur":"17.0","annee":"1989","lat":32.987205,"lon":-6.546309},{"name":"Bge RAS BEL FIRANE","agence":"MOULOUYA","oued":"Bel Firane","province":"GUERCIF","capacite":"0.3","hauteur":"17.0","annee":"1990","lat":34.110428,"lon":-3.236606},{"name":"Bge BOUKHALEF 1","agence":"LOUKKOS","oued":"Msaber","province":"TANGER","capacite":"1.1","hauteur":"20.0","annee":"1989","lat":35.753031,"lon":-5.895632},{"name":"Bge ITZER","agence":"MOULOUYA","oued":"Tiflitoucht","province":"MIDELT","capacite":"0.7","hauteur":"30.0","annee":"1989","lat":32.911859,"lon":-5.084664},{"name":"Bge AIN KOREIMA","agence":"BOUREGREG","oued":"AKRECH","province":"RABAT","capacite":"1.3","hauteur":"26.0","annee":"N/A","lat":33.820047,"lon":-6.824175},{"name":"Bge RWIDAT","agence":"BOUREGREG","oued":"Rouidat","province":"KHEMISSET","capacite":"3.0","hauteur":"24.0","annee":"1987","lat":33.735352,"lon":-6.967454},{"name":"Bge AIN TOURTOUTE","agence":"BOUREGREG","oued":"BEHALIGARANE","province":"KHENIFRA","capacite":"0.9","hauteur":"21.0","annee":"N/A","lat":33.104693,"lon":-5.775118}],"stations":[{"name":"Taferiat","dpe":"El Haouz","oued":"Zat","ire":"1562/53","sbv":"515.0","lat":31.541322,"lon":-7.596666},{"name":"Agbalou","dpe":"El Haouz","oued":"Ourika","ire":"2089/53","sbv":"503.0","lat":31.317929,"lon":-7.749827},{"name":"Tahanaout","dpe":"El Haouz","oued":"Reraya","ire":"1565/53","sbv":"225.0","lat":31.289744,"lon":-7.961774},{"name":"Iguir N'Kouris","dpe":"El Haouz","oued":"N'Fis","ire":"510/62","sbv":"848.0","lat":31.057484,"lon":-8.134511},{"name":"Imin El Hammam","dpe":"El Haouz","oued":"N'Fis","ire":"1566/53","sbv":"1270.0","lat":31.214328,"lon":-8.111792},{"name":"Imegdal","dpe":"El Haouz","oued":"N'Fis","ire":"4000/53","sbv":"N/A","lat":31.139715,"lon":-8.100624},{"name":"Sidi Hsain","dpe":"El Haouz","oued":"Amezmiz","ire":"2431/53","sbv":"115.0","lat":31.191278,"lon":-8.24015},{"name":"Tiourdiou","dpe":"El Haouz","oued":"Tifni","ire":"3570/53","sbv":"134.0","lat":31.2245,"lon":-7.654731},{"name":"Amenzel","dpe":"El Haouz","oued":"N'Oufra","ire":"3571/53","sbv":"48.5","lat":31.175465,"lon":-7.724383},{"name":"Sidi Bouzguia","dpe":"El Haouz","oued":"Issil","ire":"4001/53","sbv":"202.0","lat":31.47351,"lon":-7.873264},{"name":"Tazitount","dpe":"El Haouz","oued":"Ourika","ire":"3603/53","sbv":"347.0","lat":31.271763,"lon":-7.687714},{"name":"Armed","dpe":"El Haouz","oued":"Imlil","ire":"3604/53","sbv":"35.0","lat":31.125533,"lon":-7.921442},{"name":"Tourcht","dpe":"El Haouz","oued":"Amlougui","ire":"3572/53","sbv":"19.0","lat":31.239816,"lon":-7.635464},{"name":"Ait Ouaziz","dpe":"El Haouz","oued":"Lagh","ire":"185/54","sbv":"90.0","lat":31.611343,"lon":-7.379789},{"name":"S. Bouothmane","dpe":"Marrakech","oued":"As. El Mal","ire":"1976/53","sbv":"510.0","lat":31.223492,"lon":-8.447952},{"name":"Chichaoua","dpe":"Marrakech","oued":"Chichaoua","ire":"451/52","sbv":"2200.0","lat":31.458239,"lon":-8.749333},{"name":"Abadla","dpe":"Marrakech","oued":"Tensift","ire":"1675/44","sbv":"10152.0","lat":31.718526,"lon":-8.564093},{"name":"Iloudjane","dpe":"Marrakech","oued":"Seksaoua","ire":"628/52","sbv":"436.0","lat":31.183131,"lon":-8.689534},{"name":"Igrourtanne","dpe":"Marrakech","oued":"Imintanout","ire":"2195/52","sbv":"N/A","lat":31.084922,"lon":-8.858987},{"name":"Ighzer","dpe":"Marrakech","oued":"Assif El Mel","ire":"2196/53","sbv":"111.0","lat":31.141832,"lon":-8.495591},{"name":"Talmest","dpe":"Essaouira","oued":"Tensift","ire":"189/43","sbv":"18452.0","lat":31.86291,"lon":-9.269204},{"name":"Igrounzar","dpe":"Essaouira","oued":"Igrounzar","ire":"400/52","sbv":"870.0","lat":31.343696,"lon":-9.565346},{"name":"Zelten","dpe":"Essaouira","oued":"Zelten","ire":"401/52","sbv":"423.0","lat":31.337768,"lon":-9.567173},{"name":"Adamna","dpe":"Essaouira","oued":"Ksob","ire":"111/51","sbv":"1600.0","lat":31.455608,"lon":-9.682159},{"name":"Tikhroubine","dpe":"Essaouira","oued":"Tiout","ire":"2193/52","sbv":"513.0","lat":31.351143,"lon":-9.445606},{"name":"Ait Mansour","dpe":"Essaouira","oued":"Agenda","ire":"2194/52","sbv":"357.0","lat":31.257427,"lon":-9.506712},{"name":"Igouzoulen","dpe":"Essaouira","oued":"Igouzoulen","ire":"404/51","sbv":"416.0","lat":31.089302,"lon":-9.666782},{"name":"Azrou","dpe":"Essaouira","oued":"Igouzoulen","ire":"449/51","sbv":"103.0","lat":31.111104,"lon":-9.558746},{"name":"Sidi Rahal","dpe":"El Kellaa","oued":"R'Dat","ire":"44/54","sbv":"569.0","lat":31.636376,"lon":-7.47407},{"name":"Tarhat","dpe":"KHENIFRA","oued":"Oum Er Rbia","ire":"1376/29","sbv":"1026.0","lat":33.003983,"lon":-5.651047},{"name":"Aval El Heri","dpe":"KHENIFRA","oued":"Chbouka","ire":"1377/29","sbv":"329.0","lat":32.857001,"lon":-5.628185},{"name":"Chacha N'Amellah","dpe":"KHENIFRA","oued":"Srou","ire":"1378/29","sbv":"1400.0","lat":32.785479,"lon":-5.742258},{"name":"Taghzoute","dpe":"KHENIFRA","oued":"Ouaoumana","ire":"2604/37","sbv":"208.0","lat":32.714915,"lon":-5.810271},{"name":"Tamchachate","dpe":"KHENIFRA","oued":"Amangous","ire":"564/30","sbv":"138.0","lat":33.065862,"lon":-5.26665},{"name":"Ait Ouchene","dpe":"AZILAL","oued":"El Abid","ire":"649/37","sbv":"2350.0","lat":32.258121,"lon":-6.095822},{"name":"Ouaouirhint","dpe":"AZILAL","oued":"El Abid","ire":"522/45","sbv":"8220.0","lat":32.113097,"lon":-7.04428},{"name":"Ait Segmine","dpe":"AZILAL","oued":"Ghzzef","ire":"1214/45","sbv":"461.0","lat":31.737256,"lon":-6.861099},{"name":"Addemaghene","dpe":"AZILAL","oued":"Lakhdar","ire":"1216/45","sbv":"1033.0","lat":31.715202,"lon":-6.7394},{"name":"Sgatt","dpe":"AZILAL","oued":"Bernat","ire":"1817/45","sbv":"396.0","lat":31.81225,"lon":-6.689103},{"name":"Zaouit Ahancal","dpe":"AZILAL","oued":"Ahançal","ire":"137/46","sbv":"180.0","lat":31.848532,"lon":-6.113755},{"name":"Tillouguite","dpe":"AZILAL","oued":"Ahançal","ire":"138/46","sbv":"2030.0","lat":32.018351,"lon":-6.217066},{"name":"Ait Tamlilt","dpe":"AZILAL","oued":"Tassaout","ire":"45/54","sbv":"446.0","lat":31.482,"lon":-6.843735},{"name":"Ouled Sidi Driss","dpe":"BENI MELLAL","oued":"Oum Er Rbia","ire":"2408/36","sbv":"18820.0","lat":32.316757,"lon":-7.109143},{"name":"Mechraa Eddahk","dpe":"BENI MELLAL","oued":"Oum Er Rbia","ire":"1478/37","sbv":"6555.0","lat":32.433628,"lon":-6.515419},{"name":"Moulay Bouzekri","dpe":"BENI MELLAL","oued":"Derna","ire":"1481/37","sbv":"665.0","lat":32.408443,"lon":-5.742076},{"name":"Tizi N'Isly","dpe":"BENI MELLAL","oued":"Ouirine","ire":"2605/37","sbv":"1444.0","lat":32.407002,"lon":-6.118258},{"name":"Taghzirtt","dpe":"BENI MELLAL","oued":"Derna","ire":"1480/37","sbv":"469.0","lat":32.443248,"lon":-6.207905},{"name":"Decher El Oued","dpe":"BENI MELLAL","oued":"Oum Er Rbia","ire":"1475/37","sbv":"3378.0","lat":32.678936,"lon":-5.904494},{"name":"Bissi Bissa","dpe":"EL KELAA","oued":"Tassaout","ire":"1534/36","sbv":"6020.0","lat":31.951,"lon":-7.167335},{"name":"Assaka","dpe":"EL KELAA","oued":"Lakhdar","ire":"1213/45","sbv":"2610.0","lat":31.826623,"lon":-6.999375},{"name":"Bouchane","dpe":"EL KELAA","oued":"Bouchane","ire":"470/35","sbv":"1150.0","lat":32.301395,"lon":-8.422351},{"name":"Tamesmate","dpe":"Al HAOUZ","oued":"Tassaout","ire":"69/54","sbv":"1350.0","lat":31.582,"lon":-7.143743},{"name":"ABMathar","dpe":"OUJDA","oued":"El Hay","ire":"71/18","sbv":"10044.0","lat":34.052829,"lon":-2.058773},{"name":"Guenfouda","dpe":"OUJDA","oued":"Isly","ire":"1310/12","sbv":"620.0","lat":34.51197,"lon":-2.056811},{"name":"Guefait","dpe":"OUJDA","oued":"El Hay","ire":"60/18","sbv":"N/A","lat":34.238315,"lon":-2.41116},{"name":"Berkane","dpe":"BERKANE","oued":"Zegzel","ire":"1433/12","sbv":"127.0","lat":34.885906,"lon":-2.345422},{"name":"Saf Saf","dpe":"BERKANE","oued":"Moulouya","ire":"3/6","sbv":"52580.0","lat":34.915267,"lon":-2.621885},{"name":"Taourirt","dpe":"TAOURIRT","oued":"ZA","ire":"91/11","sbv":"18000.0","lat":34.421977,"lon":-2.879357},{"name":"Oulad Lafkir","dpe":"TAOURIRT","oued":"ZA","ire":"703/11","sbv":"18307.0","lat":34.527842,"lon":-3.013019},{"name":"Melg El Ouidane","dpe":"TAOURIRT","oued":"Moulouya","ire":"89/11","sbv":"48000.0","lat":34.559257,"lon":-3.029046},{"name":"Belfarah","dpe":"GUERCIF","oued":"Melloulou","ire":"261/16","sbv":"2086.0","lat":34.108322,"lon":-3.696286},{"name":"Pont Saka","dpe":"GUERCIF","oued":"M'Soun","ire":"302/17","sbv":"1792.0","lat":34.320889,"lon":-3.278522},{"name":"Dar El Caid","dpe":"GUERCIF","oued":"Moulouya","ire":"182/17","sbv":"24422.0","lat":34.241561,"lon":-3.321188},{"name":"Melloulou Guercif","dpe":"GUERCIF","oued":"Melloulou","ire":"184/17","sbv":"2489.0","lat":34.222138,"lon":-3.346626},{"name":"Berkine","dpe":"GUERCIF","oued":"Al Manssour","ire":"467/23","sbv":"N/A","lat":33.782304,"lon":-3.800957},{"name":"Zaida","dpe":"MIDELT","oued":"Moulouya","ire":"318/30","sbv":"1673.0","lat":32.818546,"lon":-4.960442},{"name":"Tabouazzant","dpe":"MIDELT","oued":"Ansegmir","ire":"732/38","sbv":"630.0","lat":32.552335,"lon":-5.06667},{"name":"Louggagh","dpe":"MIDELT","oued":"Taarat","ire":"656/38","sbv":"N/A","lat":32.403966,"lon":-5.069887},{"name":"Ansegmir","dpe":"MIDELT","oued":"Ansegmir","ire":"658/38","sbv":"960.0","lat":32.742598,"lon":-4.912791},{"name":"Tendit","dpe":"BOULEMANE","oued":"Moulouya","ire":"439/23","sbv":"189640.0","lat":33.660118,"lon":-3.58881},{"name":"Missour","dpe":"BOULEMANE","oued":"Moulouya","ire":"45/31","sbv":"10323.0","lat":33.045764,"lon":-3.984663},{"name":"El Aouia","dpe":"BOULEMANE","oued":"Enjil","ire":"806/30","sbv":"126.0","lat":33.249734,"lon":-4.678098},{"name":"Laarichat","dpe":"BOULEMANE","oued":"Moulouya","ire":"75/31","sbv":"7893.0","lat":32.89257,"lon":-4.214333},{"name":"Douira","dpe":"BOULEMANE","oued":"Chouf charg","ire":"171/31","sbv":"N/A","lat":33.119216,"lon":-4.287917},{"name":"Outat el Haj","dpe":"BOULEMANE","oued":"Moulouya","ire":"226/23","sbv":"15957.0","lat":33.341731,"lon":-3.703676},{"name":"Ksibat","dpe":"BOULEMANE","oued":"Chouf Acharg","ire":"440/23","sbv":"251.0","lat":33.358302,"lon":-3.832133},{"name":"Dar Driouch","dpe":"DRIOUCH","oued":"Kert","ire":"1447/6","sbv":"1353.0","lat":34.971565,"lon":-3.381283},{"name":"Azlef","dpe":"DRIOUCH","oued":"Kert","ire":"114/10","sbv":"205.0","lat":34.886977,"lon":-3.665543},{"name":"M' Zizel","dpe":"Errachidia","oued":"Ziz","ire":"1585/38","sbv":"3974.0","lat":32.261139,"lon":-4.761515},{"name":"Foum Tillicht","dpe":"Errachidia","oued":"Ziz","ire":"1508/38","sbv":"1240.0","lat":32.324802,"lon":-4.550189},{"name":"Foum Zaabél","dpe":"Errachidia","oued":"Ziz","ire":"867/48","sbv":"3974.0","lat":32.162375,"lon":-4.365117},{"name":"Aval Bge H.A","dpe":"Errachidia","oued":"Ziz","ire":"1940/48","sbv":"N/A","lat":31.98139,"lon":-4.459818},{"name":"Radier Erfoud","dpe":"Errachidia","oued":"Ziz","ire":"2029/57","sbv":"8146.0","lat":31.521684,"lon":-4.183557},{"name":"Tadighoust","dpe":"Errachidia","oued":"Rhéris","ire":"426/47","sbv":"2260.0","lat":31.858765,"lon":-4.938759},{"name":"Merroutcha","dpe":"Errachidia","oued":"Rhéris","ire":"1548 /56","sbv":"4500.0","lat":31.55822,"lon":-4.882386},{"name":"Lhmida","dpe":"Errachidia","oued":"Rhéris","ire":"384/57","sbv":"10140.0","lat":31.506319,"lon":-4.323764},{"name":"Zaouia S. Hamza","dpe":"Errachidia","oued":"Ziz","ire":"31/38","sbv":"1280.0","lat":32.43271,"lon":-4.713479},{"name":"R. Aoufous","dpe":"Errachidia","oued":"Ziz","ire":"826 /48","sbv":"N/A","lat":31.684854,"lon":-4.176586},{"name":"Taouz","dpe":"Errachidia","oued":"Ziz","ire":"106 /66","sbv":"N/A","lat":30.912,"lon":-3.995},{"name":"Amouguer taghia","dpe":"Errachidia","oued":"Rhéris","ire":"486 /47","sbv":"N/A","lat":31.994586,"lon":-5.113739},{"name":"Ferkla","dpe":"Errachidia","oued":"Rhéris","ire":"1271/56","sbv":"N/A","lat":31.533894,"lon":-5.0094},{"name":"Ifer","dpe":"Errachidia","oued":"Rhéris","ire":"1270 /56","sbv":"N/A","lat":31.638654,"lon":-5.321276},{"name":"Megta sfa","dpe":"Errachidia","oued":"Rhéris","ire":"3295/57","sbv":"N/A","lat":31.32,"lon":-4.30673},{"name":"Tamttoucht","dpe":"Ouarzazate","oued":"Todra","ire":"49/46","sbv":"N/A","lat":31.675,"lon":-5.540915},{"name":"Ait Bouijane","dpe":"Ouarzazate","oued":"Todra","ire":"355 /55","sbv":"720.0","lat":31.525,"lon":-5.544787},{"name":"Tazarine","dpe":"Ouarzazate","oued":"Maider","ire":"2240 /64","sbv":"N/A","lat":30.780299,"lon":-5.568246},{"name":"Tazouguret","dpe":"Figuig","oued":"Guir","ire":"628 /48","sbv":"2392.0","lat":32.033356,"lon":-3.7827},{"name":"Tit N' Aissa","dpe":"Figuig","oued":"Guir","ire":"330 /39","sbv":"1200.0","lat":32.326434,"lon":-3.525392},{"name":"Beni yatti","dpe":"Figuig","oued":"Guir","ire":"37 / 49","sbv":"6788.0","lat":32.163639,"lon":-3.045955},{"name":"Ait Haddou","dpe":"Figuig","oued":"Guir","ire":"70/39","sbv":"N/A","lat":32.454194,"lon":-3.794744},{"name":"Kaddoussa","dpe":"Figuig","oued":"Guir","ire":"889/48","sbv":"N/A","lat":32.168016,"lon":-3.784966},{"name":"Jbel lkhal","dpe":"Figuig","oued":"Guir","ire":"117 /49","sbv":"N/A","lat":32.113773,"lon":-3.037842},{"name":"Pont Bouanane","dpe":"Figuig","oued":"Guir","ire":"112 /49","sbv":"N/A","lat":32.042035,"lon":-3.051082},{"name":"Chouater","dpe":"Figuig","oued":"Guir","ire":"113 /49","sbv":"N/A","lat":31.839518,"lon":-2.946096},{"name":"Amaghouz","dpe":"TIZNIT","oued":"Amaghouz","ire":"1276/79","sbv":"955.0","lat":29.726911,"lon":-9.188187},{"name":"Ifni","dpe":"TIZNIT","oued":"Ifni","ire":"726/88","sbv":"685.0","lat":29.374857,"lon":-10.160745},{"name":"Ouijjane","dpe":"TIZNIT","oued":"Assaka","ire":"810/78","sbv":"892.0","lat":29.451149,"lon":-9.502353},{"name":"Talaint","dpe":"TIZNIT","oued":"Adoudou","ire":"1221/78","sbv":"236.0","lat":29.521366,"lon":-9.694162},{"name":"Kasbat Zolite","dpe":"TATA","oued":"Tata","ire":"415/80","sbv":"1940.0","lat":29.77635,"lon":-7.92852},{"name":"Foum Zguid","dpe":"TATA","oued":"Zguid","ire":"775/72","sbv":"3250.0","lat":30.088276,"lon":-6.875669},{"name":"Talmazirt","dpe":"TATA","oued":"Tamanarte","ire":"411/89","sbv":"1220.0","lat":29.174939,"lon":-8.954084},{"name":"Ben Khelil","dpe":"TAN TAN","oued":"Ben Khelil","ire":"298/90","sbv":"864.0","lat":28.439061,"lon":-11.102654},{"name":"Pont Drâa","dpe":"TAN TAN","oued":"Draa","ire":"447/90","sbv":"86740.0","lat":28.529009,"lon":-10.950332},{"name":"Aman' N'Tini","dpe":"OUARZAZATE","oued":"Ouerzazate","ire":"706/63","sbv":"3443.0","lat":30.945362,"lon":-7.042748},{"name":"Tinouar","dpe":"OUARZAZATE","oued":"Dades","ire":"441/63","sbv":"6590.0","lat":31.011747,"lon":-6.611266},{"name":"Tidgheste","dpe":"OUARZAZATE","oued":"Izerki","ire":"515/63","sbv":"393.0","lat":31.012125,"lon":-6.803991},{"name":"Tamdrouste","dpe":"OUARZAZATE","oued":"Iriri","ire":"516/63","sbv":"1680.0","lat":30.945306,"lon":-7.188243},{"name":"Taharbilte","dpe":"OUARZAZATE","oued":"N'Ait Dochen","ire":"343/63","sbv":"2379.0","lat":30.828224,"lon":-6.954566},{"name":"Imdghar N'Izdar","dpe":"OUARZAZATE","oued":"Amagha","ire":"535/63","sbv":"258.0","lat":30.612561,"lon":-7.336177},{"name":"Aït Mouted","dpe":"OUARZAZATE","oued":"Dades","ire":"509/55","sbv":"1550.0","lat":31.430038,"lon":-6.209337},{"name":"Zagora","dpe":"OUARZAZATE","oued":"Draa","ire":"840/73","sbv":"20190.0","lat":30.321624,"lon":-5.832811},{"name":"M'SEMRIR","dpe":"OUARZAZATE","oued":"Bou Ikoula","ire":"257/46","sbv":"712.0","lat":31.71,"lon":-5.797895},{"name":"Taâdadate","dpe":"OUARZAZATE","oued":"Oussikis","ire":"258/46","sbv":"155.0","lat":31.67978,"lon":-5.852354},{"name":"Assaka Tafounante","dpe":"OUARZAZATE","oued":"N'Ait Dochen","ire":"537/63","sbv":"1387.0","lat":30.592683,"lon":-7.14126},{"name":"Agouillal","dpe":"OUARZAZATE","oued":"El Maleh","ire":"541/63","sbv":"762.0","lat":31.00912,"lon":-7.102716},{"name":"Agouim","dpe":"OUARZAZATE","oued":"Imini","ire":"569/54","sbv":"204.0","lat":31.151163,"lon":-7.430577},{"name":"Ifre","dpe":"OUARZAZATE","oued":"M'Goune","ire":"510/55","sbv":"1250.0","lat":31.339192,"lon":-6.183377},{"name":"Tamri","dpe":"AGADIR","oued":"Ait Amer","ire":"228/60","sbv":"1741.0","lat":30.709216,"lon":-9.806873},{"name":"Tassila","dpe":"AGADIR","oued":"N'Srou","ire":"2067/61","sbv":"496.0","lat":30.954157,"lon":-9.439591},{"name":"Aït Melloul","dpe":"AGADIR","oued":"Souss","ire":"4340/70","sbv":"16100.0","lat":30.360204,"lon":-9.490616},{"name":"Imi-Imiki","dpe":"AGADIR","oued":"Tamraghte","ire":"55/60","sbv":"453.0","lat":30.521083,"lon":-9.649972},{"name":"Taghjijt","dpe":"GUELMIM","oued":"Essayad","ire":"350/89","sbv":"1400.0","lat":29.065,"lon":-9.42},{"name":"Assaka","dpe":"GUELMIM","oued":"Assaka","ire":"727/88","sbv":"6500.0","lat":29.071844,"lon":-10.252443},{"name":"Aïn Errahma","dpe":"GUELMIM","oued":"Bou Issafen","ire":"23/87","sbv":"1644.0","lat":28.883386,"lon":-10.523139},{"name":"Aguenza","dpe":"TAROUDANT","oued":"Issen","ire":"597/61","sbv":"1130.0","lat":30.751246,"lon":-9.153885},{"name":"Immerguen","dpe":"TAROUDANT","oued":"Immerguen","ire":"642/62","sbv":"2770.0","lat":30.598357,"lon":-8.016587},{"name":"Ibergnaten","dpe":"TAROUDANT","oued":"Iouzioua","ire":"858/62","sbv":"1300.0","lat":30.725078,"lon":-8.015728},{"name":"Amsoul","dpe":"TAROUDANT","oued":"Issen","ire":"594/61","sbv":"480.0","lat":30.842051,"lon":-9.06917},{"name":"Pont Aoulouz","dpe":"TAROUDANT","oued":"Souss","ire":"203/62","sbv":"4450.0","lat":30.69839,"lon":-8.153924},{"name":"Pont Taroudant","dpe":"TAROUDANT","oued":"Souss","ire":"359/70","sbv":"9350.0","lat":30.431466,"lon":-8.896044},{"name":"Iguidi","dpe":"TAROUDANT","oued":"Tifnoute","ire":"1008/62","sbv":"250.0","lat":30.844581,"lon":-7.900945},{"name":"Radier Taliouine","dpe":"TAROUDANT","oued":"Zagmouzen","ire":"625/71","sbv":"1290.0","lat":30.527726,"lon":-7.90658},{"name":"Aït Khoraïf","dpe":"TAROUDANT","oued":"Waar","ire":"936/61","sbv":"233.0","lat":30.626443,"lon":-8.826407},{"name":"Lamded","dpe":"TAROUDANT","oued":"Lemdad","ire":"114/62","sbv":"345.0","lat":30.764208,"lon":-8.306224},{"name":"Pt. Ouled Teïma","dpe":"TAROUDANT","oued":"Souss","ire":"5828/70","sbv":"N/A","lat":30.424143,"lon":-9.244239},{"name":"Skhierat","dpe":"RABAT","oued":"Cherat","ire":"3149/20","sbv":"656.0","lat":33.704927,"lon":-6.948021},{"name":"Aguibet Ezziar","dpe":"RABAT","oued":"Bouregreg","ire":"3118/14","sbv":"3800.0","lat":33.906846,"lon":-6.538953},{"name":"Cheikh Rguig","dpe":"RABAT","oued":"Yquem","ire":"2027/13","sbv":"518.0","lat":33.846867,"lon":-6.95757},{"name":"Tsalat","dpe":"KHEMISSET","oued":"Guennour","ire":"1132/21","sbv":"690.0","lat":33.330064,"lon":-6.029122},{"name":"Sidi Amar","dpe":"KHEMISSET","oued":"Tabahart","ire":"1125/21","sbv":"329.0","lat":33.620377,"lon":-6.205861},{"name":"Ras Fathia","dpe":"KHEMISSET","oued":"Grou","ire":"989/21","sbv":"3540.0","lat":33.759373,"lon":-6.540265},{"name":"Sidi Jabeur","dpe":"KHEMISSET","oued":"Grou","ire":"964/21","sbv":"3067.0","lat":33.57817,"lon":-6.426371},{"name":"Ain Loudah","dpe":"KHEMISSET","oued":"Korifla","ire":"2673/20","sbv":"636.0","lat":33.552895,"lon":-6.758414},{"name":"Lalla Chafia","dpe":"KHEMISSET","oued":"Bouregreg","ire":"963/21","sbv":"3230.0","lat":33.705245,"lon":-6.382542},{"name":"Si Mohamed Cherif","dpe":"KHEMISSET","oued":"Mechraa","ire":"2674/20","sbv":"588.0","lat":33.54568,"lon":-6.62796},{"name":"Ouljet Haboub","dpe":"KHOURIBGA","oued":"Grou","ire":"548/29","sbv":"1627.0","lat":33.107733,"lon":-6.253674},{"name":"Fedane Taba","dpe":"Benslimane","oued":"N'Fifikh","ire":"3682/20","sbv":"606.0","lat":33.565918,"lon":-7.191228},{"name":"Mellila","dpe":"Benslimane","oued":"El Mellah","ire":"1020/29","sbv":"N/A","lat":33.421,"lon":-7.258576},{"name":"El Mers","dpe":"Settat","oued":"El Himer","ire":"1375/28","sbv":"173.0","lat":33.094347,"lon":-7.326834},{"name":"Tamedrost","dpe":"Settat","oued":"Tamedrost","ire":"1369/28","sbv":"630.0","lat":33.076201,"lon":-7.547178},{"name":"El Gara","dpe":"Settat","oued":"Bouassila","ire":"4950/20","sbv":"N/A","lat":33.272964,"lon":-7.237864},{"name":"Ouled M'hamed","dpe":"Settat","oued":"Zamrine","ire":"1000/29","sbv":"N/A","lat":32.834157,"lon":-6.477804},{"name":"Route 26","dpe":"Fes","oued":"Sebou","ire":"1541/15","sbv":"N/A","lat":34.308543,"lon":-5.145754},{"name":"Dar El Arsa","dpe":"Fes","oued":"Sebou","ire":"2263/15","sbv":"7820.0","lat":34.195653,"lon":-4.928503},{"name":"Ain Al Ouali","dpe":"Sefrou","oued":"Lyhoudi","ire":"2210/15","sbv":"408.0","lat":33.990382,"lon":-4.795911},{"name":"Ain Timedrine","dpe":"Sefrou","oued":"Sebou","ire":"581/22","sbv":"4387.0","lat":33.745428,"lon":-4.546599},{"name":"Pont de Mdez","dpe":"Sefrou","oued":"Sebou","ire":"582/22","sbv":"3435.0","lat":33.67219,"lon":-4.520347},{"name":"Azzaba","dpe":"Sefrou","oued":"Sebou","ire":"583/22","sbv":"4640.0","lat":33.832421,"lon":-4.64571},{"name":"Dar El Hamra","dpe":"Sefrou","oued":"Zloul","ire":"1000/23","sbv":"670.0","lat":33.764715,"lon":-4.410347},{"name":"M. Bel Ksiri","dpe":"Sidi Kacem","oued":"Sebou","ire":"633/8","sbv":"26100.0","lat":34.566316,"lon":-5.961293},{"name":"Khenichet","dpe":"Sidi Kacem","oued":"Ouergha","ire":"1359/8","sbv":"7300.0","lat":34.432455,"lon":-5.684573},{"name":"Had Kourt","dpe":"Sidi Kacem","oued":"R'Dat","ire":"1436/8","sbv":"673.0","lat":34.55859,"lon":-5.721496},{"name":"Azib Soltane","dpe":"Sidi Kacem","oued":"Sebou","ire":"1540/15","sbv":"16150.0","lat":34.32455,"lon":-5.485333},{"name":"Souk El Had","dpe":"Sidi Kacem","oued":"R'Dom","ire":"3261/14","sbv":"1750.0","lat":34.296093,"lon":-5.766696},{"name":"My Ali Chrif","dpe":"Kenitra","oued":"M'Da","ire":"1545/8","sbv":"372.0","lat":34.730534,"lon":-6.112506},{"name":"Lalla Mimouna","dpe":"Kenitra","oued":"M'Da","ire":"1815/8","sbv":"149.0","lat":34.851799,"lon":-6.109136},{"name":"SIDI ALLAL TAZI","dpe":"Kenitra","oued":"SEBOU","ire":"1355/8","sbv":"26600.0","lat":34.51863,"lon":-6.326707},{"name":"Dar Salem","dpe":"Kenitra","oued":"Tifelt","ire":"3669/14","sbv":"N/A","lat":34.206624,"lon":-6.329613},{"name":"Bab merzouka","dpe":"Taza","oued":"Innaouene","ire":"551/16","sbv":"1373.0","lat":34.200599,"lon":-4.141098},{"name":"Kasbat Bni Hatem","dpe":"Taza","oued":"El Haddar","ire":"672/16","sbv":"253.0","lat":34.30377,"lon":-3.965194},{"name":"Bab Chhoub","dpe":"Taza","oued":"Lahder","ire":"702/16","sbv":"610.0","lat":34.248546,"lon":-4.068513},{"name":"Zrarda","dpe":"Taza","oued":"Zrarda","ire":"891/16","sbv":"450.0","lat":33.954838,"lon":-4.334266},{"name":"Boured","dpe":"Taza","oued":"Bouerd","ire":"295/10","sbv":"268.0","lat":34.554507,"lon":-4.139752},{"name":"El Mers (Boulmane)","dpe":"Boulmane","oued":"Masser","ire":"541/23","sbv":"1004.0","lat":33.461281,"lon":-4.396562},{"name":"Ait Khabach","dpe":"Boulmane","oued":"Guigou","ire":"585/22","sbv":"1240.0","lat":33.429352,"lon":-4.785262},{"name":"Pont Ait Aissa","dpe":"Ifrane","oued":"Guigou","ire":"198/30","sbv":"203.0","lat":33.164349,"lon":-5.068743},{"name":"Ait Hadou Ali","dpe":"Ifrane","oued":"Amgass","ire":"692/22","sbv":"38.0","lat":33.388454,"lon":-5.479045},{"name":"Sidi Mokhfi","dpe":"Ifrane","oued":"Tigrigra","ire":"669/22","sbv":"282.0","lat":33.403784,"lon":-5.316678},{"name":"Souk El Had (Ifrane)","dpe":"Ifrane","oued":"Ifrane","ire":"618/22","sbv":"150.0","lat":33.295997,"lon":-5.488628},{"name":"Ouljet Essoltane","dpe":"Khemisset","oued":"Beht","ire":"788/21","sbv":"2500.0","lat":33.639682,"lon":-5.870149},{"name":"El Malha","dpe":"Chefchaouen","oued":"Aoudour","ire":"323/4","sbv":"320.0","lat":34.927654,"lon":-5.04597},{"name":"Boufellou","dpe":"Al Hoceima","oued":"Amzaz","ire":"1748/9","sbv":"335.0","lat":34.61955,"lon":-4.62},{"name":"M'Jara","dpe":"Al Hoceima","oued":"Ouergha","ire":"609/9","sbv":"6097.0","lat":34.588619,"lon":-5.217422},{"name":"Bab Ounder","dpe":"Taounate","oued":"Ouergha","ire":"260/9","sbv":"1710.0","lat":34.557816,"lon":-4.532031},{"name":"Kharrouba","dpe":"Taounate","oued":"Kebir","ire":"454/9","sbv":"90.0","lat":34.723522,"lon":-5.435176},{"name":"Tabouda","dpe":"Taounate","oued":"Aoudour","ire":"1215/9","sbv":"861.0","lat":34.754347,"lon":-5.133515},{"name":"Galez","dpe":"Taounate","oued":"Amzaz","ire":"1216/9","sbv":"440.0","lat":34.5571,"lon":-4.795487},{"name":"Ain Aicha","dpe":"Taounate","oued":"Ouergha","ire":"1217/9","sbv":"2420.0","lat":34.482,"lon":-4.695},{"name":"Tissa Boukarkour","dpe":"Taounate","oued":"Lebene","ire":"2551/15","sbv":"736.0","lat":34.308765,"lon":-4.569843},{"name":"Hajria","dpe":"Taounate","oued":"Ouergha","ire":"1508/9","sbv":"2780.0","lat":34.490961,"lon":-4.822901},{"name":"Taghzout (Taounate)","dpe":"Taounate","oued":"Sra","ire":"1707/9","sbv":"450.0","lat":34.751953,"lon":-4.577587},{"name":"Ratba","dpe":"Taounate","oued":"Oulai","ire":"1708/9","sbv":"N/A","lat":34.807872,"lon":-4.938265},{"name":"Dar Chaoui","dpe":"Tanger","oued":"Haricha","ire":"882/01","sbv":"117.0","lat":35.527032,"lon":-5.716326},{"name":"Kalaya","dpe":"Tanger","oued":"Tayffine","ire":"476/01","sbv":"38.0","lat":35.670645,"lon":-5.747219},{"name":"Jbel Habib","dpe":"Tanger","oued":"Kharroub","ire":"573/01","sbv":"233.0","lat":35.461874,"lon":-5.816302},{"name":"Arbaa Ayacha","dpe":"Tanger","oued":"Ayacha","ire":"947/03","sbv":"95.0","lat":35.391602,"lon":-5.889905},{"name":"Kannoua","dpe":"Tanger","oued":"Khobz","ire":"630/01","sbv":"222.0","lat":35.526374,"lon":-5.846043},{"name":"Timezouk","dpe":"Tetouan","oued":"Nakhla","ire":"722/04","sbv":"48.0","lat":35.402631,"lon":-5.368654},{"name":"Chibich","dpe":"Tetouan","oued":"EL Kebir","ire":"723/04","sbv":"220.0","lat":35.436867,"lon":-5.443506},{"name":"Ben Karrich","dpe":"Tetouan","oued":"Mhajra","ire":"166/02","sbv":"400.0","lat":35.511648,"lon":-5.446299},{"name":"Amzal","dpe":"Tetouan","oued":"Chakkour","ire":"900/02","sbv":"128.0","lat":35.546771,"lon":-5.476633},{"name":"Bousfiha","dpe":"Tetouan","oued":"Lakhmis","ire":"165/02","sbv":"N/A","lat":35.561465,"lon":-5.459667},{"name":"Torreta","dpe":"Tetouan","oued":"Martil","ire":"167/02","sbv":"1073.0","lat":35.558683,"lon":-5.372455},{"name":"Amsa","dpe":"Tetouan","oued":"Emsa","ire":"169/02","sbv":"110.0","lat":35.52596,"lon":-5.231286},{"name":"Sahel","dpe":"Larache","oued":"Azla","ire":"280/03","sbv":"166.0","lat":35.064452,"lon":-5.650495},{"name":"M'Rissa","dpe":"Larache","oued":"Loukkos","ire":"221/03","sbv":"2166.0","lat":35.015031,"lon":-5.957105},{"name":"Oulad Jouaber","dpe":"Larache","oued":"Ouarrour","ire":"220/03","sbv":"190.0","lat":35.066856,"lon":-5.903179},{"name":"Dar Khrofa","dpe":"Larache","oued":"Makhazine","ire":"1373/03","sbv":"441.0","lat":35.232176,"lon":-5.791022},{"name":"Sidi Ayad Soussi","dpe":"Larache","oued":"Makhazine","ire":"219/03","sbv":"633.0","lat":35.143951,"lon":-5.893756},{"name":"Oughane","dpe":"Chefchaouen","oued":"Oughane","ire":"295/04","sbv":"301.0","lat":34.970885,"lon":-5.540724},{"name":"M'Ghar","dpe":"Chefchaouen","oued":"M'Ghar","ire":"214/04","sbv":"86.0","lat":34.988489,"lon":-5.513263},{"name":"Bouffarah","dpe":"Chefchaouen","oued":"Loukkos","ire":"215/04","sbv":"266.0","lat":35.035837,"lon":-5.47289},{"name":"Kourirene","dpe":"Chefchaouen","oued":"Laou","ire":"210/04","sbv":"748.0","lat":35.361436,"lon":-5.173972},{"name":"Afghal","dpe":"Chefchaouen","oued":"Ouringa","ire":"872/04","sbv":"455.0","lat":35.165974,"lon":-4.702021},{"name":"Ajdir","dpe":"Al Hoceima","oued":"Neckor","ire":"384/10","sbv":"40.0","lat":34.739809,"lon":-3.972675},{"name":"Takarrat","dpe":"Al Hoceima","oued":"Ghis","ire":"302/10","sbv":"182.0","lat":34.892649,"lon":-4.24092},{"name":"Tamassint","dpe":"Al Hoceima","oued":"Ghis","ire":"554/5","sbv":"665.0","lat":35.053946,"lon":-4.011296},{"name":"Takenfoust","dpe":"Al Hoceima","oued":"Neckor","ire":"386/10","sbv":"292.0","lat":34.895898,"lon":-3.90564},{"name":"Tighza","dpe":"Al Hoceima","oued":"Neckor","ire":"385/10","sbv":"55.0","lat":34.869966,"lon":-3.811913},{"name":"Tamallaht","dpe":"Al Hoceima","oued":"Neckor","ire":"269/5","sbv":"685.0","lat":34.991185,"lon":-3.809671},{"name":"Pont de Kharob","dpe":"Tanger","oued":"Kharrob","ire":"480/1","sbv":"232.0","lat":35.467722,"lon":-5.818863},{"name":"Cruce Blanco","dpe":"Tanger","oued":"Defla","ire":"478/1","sbv":"N/A","lat":35.58892,"lon":-5.635491},{"name":"Mechra Kebada","dpe":"Berkane","oued":"MOULOUYA","ire":"382/11","sbv":"N/A","lat":34.820536,"lon":-2.745495},{"name":"Sidi Yahia","dpe":"Khemisset","oued":"Tiflet","ire":"2840/14","sbv":"N/A","lat":34.310443,"lon":-6.313341},{"name":"Taouaba","dpe":"Fes","oued":"Inaouene","ire":"1543/15","sbv":"N/A","lat":34.098075,"lon":-4.619554},{"name":"El Kouchat","dpe":"Fes","oued":"Inaouene","ire":"653/16","sbv":"N/A","lat":34.147702,"lon":-4.490038},{"name":"Pont de Sakka","dpe":"Guercif","oued":"Msoun","ire":"183/17","sbv":"N/A","lat":34.301117,"lon":-3.269225},{"name":"Asmir","dpe":"Tetouan","oued":"Asmir","ire":"168/2","sbv":"N/A","lat":35.702642,"lon":-5.3702},{"name":"Friki","dpe":"Meknes","oued":"Beht","ire":"601/21","sbv":"N/A","lat":33.391117,"lon":-5.598396},{"name":"Ain Atrous","dpe":"Fes","oued":"Source","ire":"110/22","sbv":"N/A","lat":33.759759,"lon":-5.221858},{"name":"Frittissa","dpe":"Oujda","oued":"Moulouya","ire":"357/23","sbv":"N/A","lat":33.655847,"lon":-3.589707},{"name":"Sidi Ahmed Ben Ali","dpe":"Settat","oued":"Mazer","ire":"1372/28","sbv":"N/A","lat":33.10793,"lon":-7.463804},{"name":"Khenifra","dpe":"Khenifra","oued":"Oum er rbia","ire":"1001/29","sbv":"N/A","lat":32.941979,"lon":-5.668521},{"name":"Ain Karmet Ghora","dpe":"Larache","oued":"Source","ire":"113/3","sbv":"N/A","lat":35.017335,"lon":-6.08503},{"name":"Tfer","dpe":"Tanger","oued":"Loukkos","ire":"217/3","sbv":"N/A","lat":35.010392,"lon":-5.641025},{"name":"Koudiat el ghorfa","dpe":"Larache","oued":"Loukkos","ire":"943/3","sbv":"N/A","lat":34.939074,"lon":-5.848248},{"name":"Amouguer","dpe":"Errachidia","oued":"Ziz","ire":"33/38","sbv":"N/A","lat":32.275436,"lon":-4.931814},{"name":"RP 21","dpe":"Midelt","oued":"Ansegmir","ire":"657/38","sbv":"N/A","lat":32.540174,"lon":-5.072573},{"name":"Ait Issoumair","dpe":"Errachidia","oued":"Rhettara","ire":"320/39","sbv":"N/A","lat":32.264757,"lon":-4.420718},{"name":"Pont de loukkos","dpe":"Larache","oued":"Oued Loukkos","ire":"213/4","sbv":"N/A","lat":35.028647,"lon":-5.407141},{"name":"M'Douar","dpe":"Larache","oued":"Oued loukkos","ire":"612/4","sbv":"N/A","lat":35.084933,"lon":-5.506921},{"name":"Oudaya","dpe":"Marrakech","oued":"N'Fis","ire":"318/44","sbv":"N/A","lat":31.632371,"lon":-8.252868},{"name":"Sidi Driss","dpe":"Azilal","oued":"Lakhdar","ire":"830/45","sbv":"N/A","lat":31.848083,"lon":-7.0806},{"name":"Bge Ait Chouarit","dpe":"Azilal","oued":"Lakhdar","ire":"1215/45","sbv":"N/A","lat":31.821633,"lon":-6.819172},{"name":"Timinoutine","dpe":"Azilal","oued":"Tassaoute","ire":"831/45","sbv":"N/A","lat":31.665,"lon":-7.258},{"name":"El Haroun","dpe":"Errachidia","oued":"Rhériss","ire":"485/47","sbv":"N/A","lat":31.967039,"lon":-4.950894},{"name":"Tirga","dpe":"Errachidia","oued":"Rhériss","ire":"489/47","sbv":"N/A","lat":32.007757,"lon":-5.156883},{"name":"Tazzouguert","dpe":"Errachidia","oued":"Guir","ire":"1078/48","sbv":"N/A","lat":32.033933,"lon":-3.782001},{"name":"Amzouj","dpe":"Errachidia","oued":"Ziz","ire":"1045/48","sbv":"N/A","lat":32.051117,"lon":-4.381504},{"name":"Foum Rhiour","dpe":"Errachidia","oued":"Ziz","ire":"627/48","sbv":"N/A","lat":32.003839,"lon":-4.446878},{"name":"Ain chouater","dpe":"Errachidia","oued":"Guir","ire":"43/49","sbv":"N/A","lat":31.851668,"lon":-2.971761},{"name":"Zadert","dpe":"Figuig","oued":"Source","ire":"102/50","sbv":"N/A","lat":32.110061,"lon":-1.234423},{"name":"Ras Kabdana","dpe":"Berkane","oued":"Moulouya","ire":"210/6","sbv":"N/A","lat":35.038436,"lon":-2.427148},{"name":"Ait Amer","dpe":"Taroudant","oued":"Ait Amer","ire":"225/60","sbv":"N/A","lat":30.710431,"lon":-9.769832},{"name":"Tamzarrgoute","dpe":"Taroudant","oued":"Tamrarhit","ire":"214/60","sbv":"N/A","lat":30.552551,"lon":-9.553769},{"name":"Pont de Bigoudine","dpe":"Taroudant","oued":"Issen","ire":"432/61","sbv":"N/A","lat":30.708951,"lon":-9.197217},{"name":"Bouserioul","dpe":"Taroudant","oued":"Bouserioul","ire":"161/62","sbv":"N/A","lat":30.767306,"lon":-8.390967},{"name":"Seguia Tagra","dpe":"Taroudant","oued":"Targa","ire":"448/62","sbv":"N/A","lat":30.772513,"lon":-8.440246},{"name":"Taghzout (Souss)","dpe":"Taroudant","oued":"Souss","ire":"852/62","sbv":"N/A","lat":30.720788,"lon":-8.139917},{"name":"Targa","dpe":"Taroudant","oued":"Targa","ire":"446/62","sbv":"N/A","lat":30.737079,"lon":-8.430809},{"name":"Tifoultoute","dpe":"Ouarzazate","oued":"Ouarzazate","ire":"227/63","sbv":"N/A","lat":30.949625,"lon":-6.784792},{"name":"Tiouine","dpe":"Ouarzazate","oued":"Iriri","ire":"276/63","sbv":"N/A","lat":30.933774,"lon":-7.240368},{"name":"Zaouia N'Ourbaz","dpe":"Ouarzazate","oued":"Ouarzazate","ire":"230/63","sbv":"N/A","lat":30.923248,"lon":-6.770508},{"name":"Zaouia Nourbaz","dpe":"Ouarzazate","oued":"Draa","ire":"228/63","sbv":"N/A","lat":30.919611,"lon":-6.764493},{"name":"Pont route","dpe":"Taroudant","oued":"Issen","ire":"714/70","sbv":"N/A","lat":30.486247,"lon":-9.266429},{"name":"Souk EL Tleta","dpe":"Kenitra","oued":"Sebou","ire":"1506/8","sbv":"N/A","lat":34.593718,"lon":-6.152804},{"name":"Sidi Aissa","dpe":"Kenitra","oued":"Sebou","ire":"1546/8","sbv":"N/A","lat":34.486986,"lon":-5.845903},{"name":"Lalla Mimouna (Drader)","dpe":"Kenitra","oued":"Drader","ire":"1603/8","sbv":"N/A","lat":34.851799,"lon":-6.109136},{"name":"Ourtzarh","dpe":"Taounate","oued":"Ouergha","ire":"79/9","sbv":"N/A","lat":34.540352,"lon":-4.95168},{"name":"Tafrannt","dpe":"Taounate","oued":"Aoudour","ire":"608/9","sbv":"N/A","lat":34.633541,"lon":-5.131162},{"name":"DAR SOLTANE","dpe":"Khemisset","oued":"Bouregreg","ire":"1698/13","sbv":"N/A","lat":33.814117,"lon":-6.357839},{"name":"Ourika AGHBALOU","dpe":"El Haouz","oued":"Ourika","ire":"1563/53","sbv":"N/A","lat":31.308575,"lon":-7.743804},{"name":"Tilloughite","dpe":"Azilal","oued":"Asif Ahançel","ire":"108/46","sbv":"N/A","lat":32.026529,"lon":-6.207824},{"name":"Larwach","dpe":"Agadir","oued":"N'Daouhaoua","ire":"1080/60","sbv":"N/A","lat":30.804077,"lon":-9.622806},{"name":"Dayat Aoua","dpe":"Ifrane","oued":"Seguia","ire":"1256/22","sbv":"N/A","lat":33.652,"lon":-5.032},{"name":"Kasba Tadla","dpe":"Beni Mellal","oued":"O. Er Rbia","ire":"1476/37","sbv":"N/A","lat":32.591446,"lon":-6.268131},{"name":"Tissa","dpe":"Taounate","oued":"Lebene","ire":"1542/15","sbv":"736.0","lat":34.398927,"lon":-4.568978},{"name":"Pont Imzil","dpe":"Ifrane","oued":"Guigou","ire":"197/30","sbv":"N/A","lat":33.076707,"lon":-5.017219},{"name":"N'Guerf","dpe":"Tiznit","oued":"Massa","ire":"2687/79","sbv":"N/A","lat":29.872276,"lon":-9.282235},{"name":"TANKIST","dpe":"Tiznit","oued":"Massa","ire":"353/78","sbv":"N/A","lat":29.853273,"lon":-9.508365},{"name":"Tata","dpe":"Tata","oued":"Tata","ire":"382/80","sbv":"N/A","lat":29.669208,"lon":-7.984238},{"name":"Missor (Guir)","dpe":"Errachidia","oued":"Guir","ire":"45/38","sbv":"N/A","lat":31.95,"lon":-4.765571},{"name":"Rhafsat","dpe":"Taounate","oued":"Aoulai","ire":"607/9","sbv":"N/A","lat":34.612584,"lon":-4.931677},{"name":"Sakia Hamra","dpe":"Laayoune","oued":"Sakia El Hamra","ire":"733/120","sbv":"N/A","lat":27.152,"lon":-13.195},{"name":"Daya Aguelmam Sidi Ali","dpe":"Khenifra","oued":"Lac","ire":"77/30","sbv":"17.0","lat":33.08024,"lon":-4.993418},{"name":"Pont du S'Ker","dpe":"Taounate","oued":"S'ra","ire":"81/9","sbv":"N/A","lat":34.57534,"lon":-4.598345},{"name":"Bab Ait Jerrar","dpe":"Tiznit","oued":"Sidi Abderrahmane","ire":"811/78","sbv":"N/A","lat":29.693717,"lon":-9.72632},{"name":"Bab Targha","dpe":"Tiznit","oued":"Sidi Abderrahmane","ire":"812/78","sbv":"N/A","lat":29.700864,"lon":-9.728696},{"name":"Anzar Oufouness","dpe":"Midelt","oued":"Tough Nait Moussa","ire":"8/38","sbv":"1855","lat":32.431225,"lon":-5.155401},{"name":"Ain Sebou","dpe":"Sefrou","oued":"Sebou","ire":"574/22","sbv":"Source","lat":33.737207,"lon":-4.531566},{"name":"Ain Bitit","dpe":"El Hajeb","oued":"Source","ire":"1213/22","sbv":"Source","lat":33.793253,"lon":-5.186036},{"name":"Agouns","dpe":"El Haouz","oued":"Timichi","ire":"3562/53","sbv":"11.4","lat":31.265,"lon":-7.725}],"alert_stations":[{"id":"st-tanger","name":"Tanger - Oued Mghogha","region":"Tanger-Tétouan-Al Hoceïma","basin":"ABH Loukkos","type":"Ville / Centre","lat":35.7595,"lon":-5.834,"alt":25},{"id":"st-tetouan","name":"Tétouan - Oued Martil","region":"Tanger-Tétouan-Al Hoceïma","basin":"ABH Loukkos","type":"Station Hydro","lat":35.5785,"lon":-5.3684,"alt":90},{"id":"st-chefchaouen","name":"Chefchaouen - Rif Occidental","region":"Tanger-Tétouan-Al Hoceïma","basin":"ABH Loukkos","type":"Point Noir / Radier","lat":35.1688,"lon":-5.2636,"alt":564},{"id":"st-oued-makhazine","name":"Barrage Oued El Makhazine (Ksar El Kébir)","region":"Tanger-Tétouan-Al Hoceïma","basin":"ABH Loukkos","type":"Barrage","lat":35.0185,"lon":-5.8412,"alt":68},{"id":"st-alhoceima","name":"Al Hoceïma - Oued Nekor","region":"Tanger-Tétouan-Al Hoceïma","basin":"ABH Loukkos","type":"Station Hydro","lat":35.2493,"lon":-3.9371,"alt":35},{"id":"st-nador","name":"Nador - Lagune Marchica & Oued Selouane","region":"Oriental","basin":"ABH Moulouya","type":"Point Noir / Radier","lat":35.1681,"lon":-2.9335,"alt":12},{"id":"st-oujda","name":"Oujda - Oued Isly","region":"Oriental","basin":"ABH Moulouya","type":"Ville / Centre","lat":34.6814,"lon":-1.9086,"alt":470},{"id":"st-berkane","name":"Berkane - Basse Moulouya","region":"Oriental","basin":"ABH Moulouya","type":"Station Hydro","lat":34.92,"lon":-2.32,"alt":150},{"id":"st-guercif","name":"Guercif - Confluence Moulouya-Melloulou","region":"Oriental","basin":"ABH Moulouya","type":"Station Hydro","lat":34.2257,"lon":-3.3536,"alt":365},{"id":"st-figuig","name":"Figuig - Hauts Plateaux & Oued Zousfana","region":"Oriental","basin":"ABH Moulouya","type":"Point Noir / Radier","lat":32.1089,"lon":-1.2286,"alt":900},{"id":"st-fes","name":"Fès - Oued Fès & Oued Sebou","region":"Fès-Meknès","basin":"ABH Sebou","type":"Ville / Centre","lat":34.0181,"lon":-5.0078,"alt":410},{"id":"st-meknes","name":"Meknès - Oued Boufekrane","region":"Fès-Meknès","basin":"ABH Sebou","type":"Ville / Centre","lat":33.8935,"lon":-5.5473,"alt":550},{"id":"st-taza","name":"Taza - Couloir Taza & Oued Inaouène","region":"Fès-Meknès","basin":"ABH Sebou","type":"Point Noir / Radier","lat":34.2133,"lon":-4.0103,"alt":510},{"id":"st-ifrane","name":"Ifrane - Moyen Atlas (Château d'eau)","region":"Fès-Meknès","basin":"ABH Sebou","type":"Station Hydro","lat":33.5228,"lon":-5.111,"alt":1665},{"id":"st-wahda","name":"Barrage Al Wahda (Oued Ouergha)","region":"Fès-Meknès","basin":"ABH Sebou","type":"Barrage","lat":34.6012,"lon":-5.2035,"alt":165},{"id":"st-kenitra","name":"Kénitra - Plaine du Gharb & Estuaire Sebou","region":"Rabat-Salé-Kénitra","basin":"ABH Sebou","type":"Station Hydro","lat":34.261,"lon":-6.5802,"alt":14},{"id":"st-rabat","name":"Rabat-Salé - Estuaire Bouregreg","region":"Rabat-Salé-Kénitra","basin":"ABH Bouregreg-Chaouia","type":"Ville / Centre","lat":34.0209,"lon":-6.8416,"alt":35},{"id":"st-smba","name":"Barrage Sidi Mohammed Ben Abdellah","region":"Rabat-Salé-Kénitra","basin":"ABH Bouregreg-Chaouia","type":"Barrage","lat":33.938,"lon":-6.752,"alt":65},{"id":"st-khemisset","name":"Khémisset - Oued Beht & Zemmour","region":"Rabat-Salé-Kénitra","basin":"ABH Bouregreg-Chaouia","type":"Station Hydro","lat":33.824,"lon":-6.0663,"alt":405},{"id":"st-casablanca","name":"Casablanca - Oued Bouskoura & Littoral","region":"Casablanca-Settat","basin":"ABH Bouregreg-Chaouia","type":"Ville / Centre","lat":33.5731,"lon":-7.5898,"alt":27},{"id":"st-mohammedia","name":"Mohammédia - Oued El Maleh","region":"Casablanca-Settat","basin":"ABH Bouregreg-Chaouia","type":"Point Noir / Radier","lat":33.6866,"lon":-7.383,"alt":15},{"id":"st-settat","name":"Settat - Oued Boumoussa (Chaouia)","region":"Casablanca-Settat","basin":"ABH Bouregreg-Chaouia","type":"Point Noir / Radier","lat":33.001,"lon":-7.6166,"alt":370},{"id":"st-benimellal","name":"Béni Mellal - Piémont Haut Atlas","region":"Béni Mellal-Khénifra","basin":"ABH Oum Er-Rbia","type":"Ville / Centre","lat":32.3373,"lon":-6.3498,"alt":525},{"id":"st-khenifra","name":"Khénifra - Haut Oum Er-Rbia","region":"Béni Mellal-Khénifra","basin":"ABH Oum Er-Rbia","type":"Station Hydro","lat":32.9394,"lon":-5.6686,"alt":830},{"id":"st-binelouidane","name":"Barrage Bin El Ouidane (Oued El Abid)","region":"Béni Mellal-Khénifra","basin":"ABH Oum Er-Rbia","type":"Barrage","lat":32.1055,"lon":-6.4632,"alt":810},{"id":"st-eljadida","name":"El Jadida - Azemmour (Embouchure Oum Er-Rbia)","region":"Casablanca-Settat","basin":"ABH Oum Er-Rbia","type":"Station Hydro","lat":33.2316,"lon":-8.5007,"alt":18},{"id":"st-marrakech","name":"Marrakech - Oued Issil & Tensift","region":"Marrakech-Safi","basin":"ABH Tensift","type":"Ville / Centre","lat":31.6295,"lon":-7.9811,"alt":466},{"id":"st-ourika","name":"Vallée de l'Ourika - Setti Fatma (Haut Atlas)","region":"Marrakech-Safi","basin":"ABH Tensift","type":"Point Noir / Radier","lat":31.2245,"lon":-7.6752,"alt":1480},{"id":"st-asni","name":"Asni - Oued Rhiraya (Toubkal)","region":"Marrakech-Safi","basin":"ABH Tensift","type":"Point Noir / Radier","lat":31.2485,"lon":-7.9815,"alt":1180},{"id":"st-safi","name":"Safi - Oued Châaba","region":"Marrakech-Safi","basin":"ABH Tensift","type":"Ville / Centre","lat":32.2994,"lon":-9.2372,"alt":45},{"id":"st-essaouira","name":"Essaouira - Oued Ksob","region":"Marrakech-Safi","basin":"ABH Tensift","type":"Station Hydro","lat":31.5085,"lon":-9.7595,"alt":15},{"id":"st-agadir","name":"Agadir - Estuaire Oued Souss","region":"Souss-Massa","basin":"ABH Souss-Massa","type":"Ville / Centre","lat":30.4278,"lon":-9.5981,"alt":28},{"id":"st-taroudant","name":"Taroudant - Oued Souss & Oued Ouaâr","region":"Souss-Massa","basin":"ABH Souss-Massa","type":"Point Noir / Radier","lat":30.4703,"lon":-8.877,"alt":255},{"id":"st-tiznit","name":"Tiznit - Oued Massa & Anti-Atlas","region":"Souss-Massa","basin":"ABH Souss-Massa","type":"Station Hydro","lat":29.6974,"lon":-9.7316,"alt":245},{"id":"st-youssefbentachfine","name":"Barrage Youssef Ben Tachfine","region":"Souss-Massa","basin":"ABH Souss-Massa","type":"Barrage","lat":29.845,"lon":-9.495,"alt":115},{"id":"st-errachidia","name":"Errachidia - Oued Ziz & Barrage Hassan Addakhil","region":"Drâa-Tafilalet","basin":"ABH Guir-Ziz-Rhéris","type":"Barrage","lat":31.9314,"lon":-4.4266,"alt":1030},{"id":"st-midelt","name":"Midelt - Haut Atlas Oriental (Oued Outat)","region":"Drâa-Tafilalet","basin":"ABH Guir-Ziz-Rhéris","type":"Station Hydro","lat":32.6852,"lon":-4.7451,"alt":1508},{"id":"st-tinghir","name":"Tinghir - Gorges du Todgha & Rhéris","region":"Drâa-Tafilalet","basin":"ABH Guir-Ziz-Rhéris","type":"Point Noir / Radier","lat":31.5147,"lon":-5.5328,"alt":1340},{"id":"st-merzouga","name":"Merzouga - Erfoud (Bas Ziz / Tafilalet)","region":"Drâa-Tafilalet","basin":"ABH Guir-Ziz-Rhéris","type":"Point Noir / Radier","lat":31.0802,"lon":-4.0134,"alt":720},{"id":"st-ouarzazate","name":"Ouarzazate - Barrage Mansour Eddahbi","region":"Drâa-Tafilalet","basin":"ABH Drâa-Oued Noun","type":"Barrage","lat":30.9189,"lon":-6.8934,"alt":1150},{"id":"st-zagora","name":"Zagora - Vallée du Moyen Drâa","region":"Drâa-Tafilalet","basin":"ABH Drâa-Oued Noun","type":"Point Noir / Radier","lat":30.3324,"lon":-5.8384,"alt":730},{"id":"st-tata","name":"Tata - Oued Tata & Bani (Zone Crue Éclair)","region":"Souss-Massa","basin":"ABH Drâa-Oued Noun","type":"Point Noir / Radier","lat":29.7428,"lon":-7.9725,"alt":670},{"id":"st-guelmim","name":"Guelmim - Oued Noun & Oued Sayad","region":"Guelmim-Oued Noun","basin":"ABH Drâa-Oued Noun","type":"Point Noir / Radier","lat":28.987,"lon":-10.0574,"alt":290},{"id":"st-tantan","name":"Tan-Tan - Bas Drâa & Oued Chbika","region":"Guelmim-Oued Noun","basin":"ABH Drâa-Oued Noun","type":"Station Hydro","lat":28.438,"lon":-11.1032,"alt":55},{"id":"st-laayoune","name":"Laâyoune - Oued Sakia El Hamra","region":"Laâyoune-Sakia El Hamra","basin":"ABH Sakia El Hamra-Oued Ed-Dahab","type":"Ville / Centre","lat":27.1536,"lon":-13.2033,"alt":65},{"id":"st-smara","name":"Smara - Oued Selouane & Sakia El Hamra","region":"Laâyoune-Sakia El Hamra","basin":"ABH Sakia El Hamra-Oued Ed-Dahab","type":"Point Noir / Radier","lat":26.7384,"lon":-11.6719,"alt":185},{"id":"st-dakhla","name":"Dakhla - Péninsule Oued Ed-Dahab","region":"Dakhla-Oued Ed-Dahab","basin":"ABH Sakia El Hamra-Oued Ed-Dahab","type":"Ville / Centre","lat":23.6848,"lon":-15.957,"alt":12},{"id":"st-aousserd","name":"Aousserd - Sebkhas & Oueds Sahariens","region":"Dakhla-Oued Ed-Dahab","basin":"ABH Sakia El Hamra-Oued Ed-Dahab","type":"Point Noir / Radier","lat":22.5522,"lon":-14.3256,"alt":280},{"id":"st-alger","name":"Alger - Oued El Harrach (Algérie)","region":"Algérie Nord","basin":"Nord-Afrique","type":"Ville / Centre","lat":36.7538,"lon":3.0588,"alt":30},{"id":"st-oran","name":"Oran - Sebkha & Littoral Ouest (Algérie)","region":"Algérie Ouest","basin":"Nord-Afrique","type":"Ville / Centre","lat":35.6969,"lon":-0.6331,"alt":95},{"id":"st-bechar","name":"Béchar - Oued Saoura & Guir (Algérie)","region":"Algérie Sud-Ouest","basin":"Nord-Afrique","type":"Point Noir / Radier","lat":31.6167,"lon":-2.2167,"alt":747},{"id":"st-tindouf","name":"Tindouf - Hamada du Drâa (Algérie)","region":"Algérie Sud-Ouest","basin":"Nord-Afrique","type":"Station Hydro","lat":27.6711,"lon":-8.1474,"alt":400},{"id":"st-tunis","name":"Tunis - Basse Vallée de la Medjerda (Tunisie)","region":"Tunisie Nord","basin":"Nord-Afrique","type":"Ville / Centre","lat":36.8065,"lon":10.1815,"alt":15},{"id":"st-gabes","name":"Gabès - Oueds du Sud Tunisien (Tunisie)","region":"Tunisie Sud","basin":"Nord-Afrique","type":"Point Noir / Radier","lat":33.8815,"lon":10.0982,"alt":12},{"id":"st-nouakchott","name":"Nouakchott - Littoral & Aftout (Mauritanie)","region":"Mauritanie","basin":"Nord-Afrique","type":"Ville / Centre","lat":18.0735,"lon":-15.9582,"alt":5},{"id":"st-zouerate","name":"Zouérat - Tiris Zemmour (Mauritanie)","region":"Mauritanie Nord","basin":"Nord-Afrique","type":"Station Hydro","lat":22.7354,"lon":-12.4713,"alt":380}],"bassins":{"type":"FeatureCollection","features":[{"type":"Feature","properties":{"name":"ABH Loukkos","color":"#3b82f6","superficie":"12 800 km²","oueds":"Loukkos, Martil, Laou, Nekor, Ghis"},"geometry":{"type":"Polygon","coordinates":[[[-5.95,35.85],[-5.35,35.9],[-4.5,35.2],[-3.8,35.22],[-3.85,34.85],[-4.55,34.8],[-5.25,34.85],[-5.85,34.78],[-6.25,34.95],[-6.05,35.5],[-5.95,35.85]]]}},{"type":"Feature","properties":{"name":"ABH Sebou","color":"#10b981","superficie":"40 000 km²","oueds":"Sebou, Ouergha, Beht, Inaouène, Guigou"},"geometry":{"type":"Polygon","coordinates":[[[-6.25,34.95],[-5.85,34.78],[-5.25,34.85],[-4.55,34.8],[-3.85,34.85],[-3.8,34.1],[-4.25,33.4],[-4.85,33.05],[-5.45,33.15],[-5.85,33.55],[-6.25,33.85],[-6.65,34.25],[-6.45,34.65],[-6.25,34.95]]]}},{"type":"Feature","properties":{"name":"ABH Moulouya","color":"#ef4444","superficie":"74 000 km²","oueds":"Moulouya, Za, Melloulou, Kert, Isly"},"geometry":{"type":"Polygon","coordinates":[[[-3.8,35.22],[-2.95,35.42],[-2.2,35.1],[-1.75,34.65],[-1.65,33.5],[-1.95,32.3],[-3.1,32.15],[-4.2,32.35],[-4.95,32.65],[-4.85,33.05],[-4.25,33.4],[-3.8,34.1],[-3.85,34.85],[-3.8,35.22]]]}},{"type":"Feature","properties":{"name":"ABH Bouregreg et Chaouia","color":"#f59e0b","superficie":"20 470 km²","oueds":"Bouregreg, Grou, Korifla, Mellah, N'Fifikh"},"geometry":{"type":"Polygon","coordinates":[[[-6.65,34.25],[-6.25,33.85],[-5.85,33.55],[-5.65,33.05],[-6.45,32.85],[-7.25,32.9],[-7.95,33.35],[-7.65,33.62],[-6.88,34.03],[-6.65,34.25]]]}},{"type":"Feature","properties":{"name":"ABH Oum Er-Rbia","color":"#8b5cf6","superficie":"48 070 km²","oueds":"Oum Er-Rbia, El Abid, Lakhdar, Tassaout, Srou"},"geometry":{"type":"Polygon","coordinates":[[[-7.95,33.35],[-7.25,32.9],[-6.45,32.85],[-5.65,33.05],[-5.45,33.15],[-4.95,32.65],[-5.55,31.95],[-6.45,31.55],[-7.25,31.5],[-7.85,31.95],[-8.65,32.15],[-9.25,32.3],[-8.95,32.85],[-8.45,33.25],[-7.95,33.35]]]}},{"type":"Feature","properties":{"name":"ABH Tensift","color":"#ec4899","superficie":"24 800 km²","oueds":"Tensift, N'Fis, Ourika, Zat, R'Dat, Chichaoua, Ksob"},"geometry":{"type":"Polygon","coordinates":[[[-9.25,32.3],[-8.65,32.15],[-7.85,31.95],[-7.25,31.5],[-7.45,31.05],[-8.35,30.85],[-9.35,30.8],[-9.82,31.1],[-9.78,31.55],[-9.45,32.0],[-9.25,32.3]]]}},{"type":"Feature","properties":{"name":"ABH Souss-Massa","color":"#14b8a6","superficie":"27 000 km²","oueds":"Souss, Massa, Issen, Tamraght"},"geometry":{"type":"Polygon","coordinates":[[[-9.82,31.1],[-9.35,30.8],[-8.35,30.85],[-7.75,30.65],[-8.15,29.95],[-8.95,29.45],[-9.85,29.4],[-9.72,30.05],[-9.65,30.45],[-9.82,31.1]]]}},{"type":"Feature","properties":{"name":"ABH Drâa-Oued Noun","color":"#d97706","superficie":"115 000 km²","oueds":"Drâa, Dadès, Ouarzazate, Oued Noun, Assaka"},"geometry":{"type":"Polygon","coordinates":[[[-9.85,29.4],[-8.95,29.45],[-8.15,29.95],[-7.75,30.65],[-7.45,31.05],[-6.45,31.55],[-5.65,31.35],[-5.25,30.45],[-5.65,29.65],[-7.2,29.1],[-9.5,28.25],[-11.35,28.15],[-10.75,28.95],[-9.85,29.4]]]}},{"type":"Feature","properties":{"name":"ABH Guir-Ziz-Rhéris","color":"#06b6d4","superficie":"60 000 km²","oueds":"Ziz, Rhéris, Guir, Todra, Maïder"},"geometry":{"type":"Polygon","coordinates":[[[-6.45,31.55],[-5.55,31.95],[-4.95,32.65],[-4.2,32.35],[-3.1,32.15],[-2.55,31.85],[-3.55,30.85],[-4.55,30.45],[-5.25,30.45],[-5.65,31.35],[-6.45,31.55]]]}},{"type":"Feature","properties":{"name":"ABH Sakia El Hamra - Oued Eddahab","color":"#64748b","superficie":"266 000 km²","oueds":"Sakia El Hamra, Oued Eddahab"},"geometry":{"type":"Polygon","coordinates":[[[-11.35,28.15],[-9.5,28.25],[-8.7,27.65],[-8.7,26.0],[-11.8,25.95],[-12.05,23.5],[-14.2,21.4],[-17.05,21.35],[-16.0,23.7],[-14.5,26.1],[-13.2,27.15],[-11.35,28.15]]]}}]},"oueds":[{"name":"Oued Sebou","bassin":"ABH Sebou","coords":[[33.42,-4.78],[33.74,-4.54],[33.93,-4.67],[34.19,-4.92],[34.32,-5.48],[34.56,-5.96],[34.51,-6.32],[34.26,-6.65]]},{"name":"Oued Ouergha","bassin":"ABH Sebou","coords":[[34.55,-4.53],[34.49,-4.82],[34.59,-5.2],[34.43,-5.68]]},{"name":"Oued Beht","bassin":"ABH Sebou","coords":[[33.39,-5.59],[33.63,-5.87],[34.03,-5.9],[34.35,-6.05]]},{"name":"Oued Oum Er-Rbia","bassin":"ABH Oum Er-Rbia","coords":[[33.0,-5.65],[32.69,-5.88],[32.57,-6.23],[32.31,-7.1],[32.47,-7.63],[32.72,-7.92],[32.93,-8.06],[33.14,-8.1],[33.31,-8.33]]},{"name":"Oued El Abid","bassin":"ABH Oum Er-Rbia","coords":[[32.25,-6.09],[32.1,-6.46],[32.11,-7.04]]},{"name":"Oued Bouregreg","bassin":"ABH Bouregreg-Chaouia","coords":[[33.33,-6.02],[33.7,-6.38],[33.9,-6.53],[33.93,-6.74],[34.03,-6.83]]},{"name":"Oued Grou","bassin":"ABH Bouregreg-Chaouia","coords":[[33.1,-6.25],[33.57,-6.42],[33.75,-6.54],[33.91,-6.72]]},{"name":"Oued Moulouya","bassin":"ABH Moulouya","coords":[[32.78,-4.76],[32.89,-4.21],[33.04,-3.98],[33.34,-3.7],[33.65,-3.58],[34.24,-3.32],[34.55,-3.02],[34.66,-2.93],[34.82,-2.74],[35.03,-2.42]]},{"name":"Oued Tensift","bassin":"ABH Tensift","coords":[[31.63,-7.47],[31.65,-7.98],[31.71,-8.56],[31.86,-9.26],[32.03,-9.35]]},{"name":"Oued N'Fis","bassin":"ABH Tensift","coords":[[31.05,-8.13],[31.21,-8.11],[31.35,-8.13],[31.63,-8.25]]},{"name":"Oued Souss","bassin":"ABH Souss-Massa","coords":[[30.69,-8.13],[30.43,-8.89],[30.42,-9.24],[30.36,-9.49],[30.36,-9.6]]},{"name":"Oued Loukkos","bassin":"ABH Loukkos","coords":[[34.94,-5.83],[35.01,-5.95],[35.15,-6.08],[35.2,-6.15]]},{"name":"Oued Drâa","bassin":"ABH Drâa-Oued Noun","coords":[[30.91,-6.75],[30.32,-5.83],[29.82,-5.55],[29.55,-6.2],[28.52,-10.95]]},{"name":"Oued Ziz","bassin":"ABH Guir-Ziz-Rhéris","coords":[[32.32,-4.55],[32.16,-4.36],[31.99,-4.46],[31.68,-4.17],[31.52,-4.18],[31.1,-4.05]]}],"map_labels":{"mode":"all","permanent":true,"printable":true,"description":"Le nom de chaque barrage et de chaque station SIG apparaît en permanence à côté de son point."},"map_layers":{"oueds_lines_visible":false,"bassin_boundaries_visible":true},"model":"GFS (Open-Meteo)","portals":[{"name":"DGM Vigilance Maroc","url":"https://www.marocmeteo.ma"},{"name":"EUMETView Satellite","url":"https://view.eumetsat.int/productviewer?v=default"},{"name":"Windy","url":"https://www.windy.com/?31.792,-7.093,6"},{"name":"Ventusky","url":"https://www.ventusky.com/?p=31.8;-7.1;6&l=rain-3h"},{"name":"Meteored","url":"https://www.meteored.ma"},{"name":"Meteoblue","url":"https://www.meteoblue.com/fr/meteo/semaine/rabat_maroc_2538475"},{"name":"Zoom Earth","url":"https://zoom.earth/#view=31.8,-6.5,6z"},{"name":"Meteologix","url":"https://meteologix.com/ma"}]};
+    const SIG_STORAGE_KEY = 'hydro-alerte-maroc-sig-v1';
+    function sigPointKey(kind, item) {
+      if (item.uid) return `uid:${item.uid}`;
+      if (item.alertId) return `alert:${item.alertId}`;
+      return kind === 'barrage'
+        ? `base:${item.name}|${item.agence}|${item.oued}|${item.province}`
+        : `base:${item.name}|${item.ire}|${item.dpe}|${item.oued}`;
+    }
+    function persistSIGData() {
+      try { localStorage.setItem(SIG_STORAGE_KEY, JSON.stringify({barrages: SIG_LAYER_DATA.barrages, stations: SIG_LAYER_DATA.stations})); return true; }
+      catch (error) { console.warn('Sauvegarde SIG locale indisponible.', error); return false; }
+    }
+    function mergeSIGRows(kind, incomingRows) {
+      const target = kind === 'barrage' ? SIG_LAYER_DATA.barrages : SIG_LAYER_DATA.stations;
+      (incomingRows || []).forEach(row => {
+        if (!row || typeof row.name !== 'string' || !Number.isFinite(Number(row.lat)) || !Number.isFinite(Number(row.lon))) return;
+        const key = sigPointKey(kind, row);
+        const found = target.find(item => sigPointKey(kind, item) === key);
+        const normalized = {...row, lat: Number(row.lat), lon: Number(row.lon)};
+        if (found) Object.assign(found, normalized); else target.push(normalized);
+      });
+    }
+    try {
+      const savedSIG = JSON.parse(localStorage.getItem(SIG_STORAGE_KEY) || 'null');
+      if (savedSIG) { mergeSIGRows('barrage', savedSIG.barrages); mergeSIGRows('station', savedSIG.stations); }
+    } catch (error) { console.warn('Données SIG locales ignorées car illisibles.', error); }
+
+    let stations = JSON.parse(JSON.stringify(INITIAL_STATIONS));
+    const STATIONS_STORAGE_KEY = 'hydro-alerte-maroc-stations-v1';
+    function stationDataOnly(station) {
+      return { id: station.id, name: station.name, region: station.region, basin: station.basin, type: station.type, lat: station.lat, lon: station.lon, alt: station.alt, ...(station.sig_link ? {sig_link: true} : {}) };
+    }
+    function persistStations() {
+      try { localStorage.setItem(STATIONS_STORAGE_KEY, JSON.stringify(stations.map(stationDataOnly))); return true; }
+      catch (error) { console.warn('Sauvegarde locale indisponible.', error); return false; }
+    }
+    try {
+      const savedStations = JSON.parse(localStorage.getItem(STATIONS_STORAGE_KEY) || '[]');
+      if (Array.isArray(savedStations)) savedStations.forEach(saved => {
+        if (!saved || typeof saved.id !== 'string' || !Number.isFinite(Number(saved.lat)) || !Number.isFinite(Number(saved.lon))) return;
+        const existing = stations.find(item => item.id === saved.id);
+        if (existing) Object.assign(existing, stationDataOnly(saved));
+        else stations.push({ ...stationDataOnly(saved), alt: Number(saved.alt) || 350 });
+      });
+    } catch (error) { console.warn('Données locales ignorées car illisibles.', error); }
+    let currentHorizon = 1; // 1, 3, 6, 24, 48, 72 heures
+    let currentBasinFilter = 'ALL';
+    let currentVigilanceFilter = 'ALL';
+    let selectedStationId = 'st-ourika';
+    let isDemoMode = false;
+    let map = null;
+    let baseLayers = {};
+    let currentBaseLayerKey = 'satellite_uhd';
+    let sigBarrageLayer = null;
+    let sigStationLayer = null;
+    let sigBasinLayer = null;
+    let tempClickMarker = null;
+    let hydroChart = null;
+    let editingStationId = null;
+    let sigDragEnabled = false;
+
+    // Coordonnées de zoom rapide par bassin hydraulique
+    const BASIN_BOUNDS = {
+      'ALL': { center: [29.8, -6.5], zoom: 5 },
+      'MAROC': { center: [30.7, -7.8], zoom: 5.2 },
+      'ABH Loukkos': { center: [35.35, -5.1], zoom: 8 },
+      'ABH Moulouya': { center: [34.1, -2.5], zoom: 7 },
+      'ABH Sebou': { center: [34.15, -5.3], zoom: 8 },
+      'ABH Bouregreg-Chaouia': { center: [33.6, -6.9], zoom: 8 },
+      'ABH Oum Er-Rbia': { center: [32.5, -6.8], zoom: 8 },
+      'ABH Tensift': { center: [31.6, -8.3], zoom: 8 },
+      'ABH Souss-Massa': { center: [30.2, -9.2], zoom: 8 },
+      'ABH Guir-Ziz-Rhéris': { center: [31.8, -4.6], zoom: 7 },
+      'ABH Drâa-Oued Noun': { center: [29.8, -7.8], zoom: 7 },
+      'ABH Sakia El Hamra-Oued Ed-Dahab': { center: [25.2, -13.8], zoom: 6 },
+      'Nord-Afrique': { center: [29.5, -2.0], zoom: 5 }
+    };
+
+    /**
+     * =========================================================================
+     * 3. HORLOGES TEMPS RÉEL (MAROC & UTC)
+     * =========================================================================
+     */
+    function updateClocks() {
+      const now = new Date();
+      // UTC
+      const utcStr = now.toISOString().substring(11, 19) + ' UTC';
+      document.getElementById('clock-utc').textContent = utcStr;
+
+      // Heure Maroc (Africa/Casablanca)
+      try {
+        const marocFormatter = new Intl.DateTimeFormat('fr-MA', {
+          timeZone: 'Africa/Casablanca',
+          hour: '2-digit',
+          minute: '2-digit',
+          second: '2-digit',
+          hour12: false
+        });
+        document.getElementById('clock-maroc').textContent = marocFormatter.format(now);
+      } catch (e) {
+        // Fallback GMT+1
+        const gmt1 = new Date(now.getTime() + 3600000);
+        document.getElementById('clock-maroc').textContent = gmt1.toISOString().substring(11, 19);
+      }
+    }
+
+    /**
+     * =========================================================================
+     * 4. INITIALISATION CARTOGRAPHIE WEBGIS (LEAFLET.JS)
+     * =========================================================================
+     */
+    function initMap() {
+      map = L.map('map', {
+        center: [30.7, -7.8],
+        zoom: 5.5,
+        minZoom: 3,
+        maxZoom: 22,
+        zoomSnap: 0.25,
+        zoomDelta: 0.5,
+        wheelPxPerZoomLevel: 80,
+        zoomControl: true
+      });
+
+      // Fonds de carte Ultra Haute Définition avec sur-zoom continu jusqu'à Z:22 (Point 0)
+      baseLayers = {
+        satellite_uhd: L.layerGroup([
+          L.tileLayer('https://mt1.google.com/vt/lyrs=s&x={x}&y={y}&z={z}', {
+            maxNativeZoom: 21,
+            maxZoom: 22,
+            attribution: '© Google Satellite Ultra HD | DPAI Maroc'
+          }),
+          L.tileLayer('https://mt1.google.com/vt/lyrs=h&x={x}&y={y}&z={z}', {
+            maxNativeZoom: 21,
+            maxZoom: 22,
+            opacity: 0.85
+          })
+        ]),
+        satellite: L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+          maxNativeZoom: 19,
+          maxZoom: 22,
+          attribution: '© Esri World Imagery HD | DPAI Maroc'
+        }),
+        topo: L.tileLayer('https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png', {
+          maxNativeZoom: 17,
+          maxZoom: 22,
+          attribution: '© OpenTopoMap (CC-BY-SA) | DPAI Maroc'
+        }),
+        osm: L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+          maxNativeZoom: 19,
+          maxZoom: 22,
+          attribution: '© OpenStreetMap contributors | DPAI Maroc'
+        }),
+        positron: L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png', {
+          maxNativeZoom: 19,
+          maxZoom: 22,
+          attribution: '© CartoDB Positron | DPAI Maroc'
+        })
+      };
+
+      baseLayers.satellite_uhd.addTo(map);
+      L.control.scale({ metric: true, imperial: false, position: 'bottomright' }).addTo(map);
+      // La carte affiche les couches SIG intégrées; les points de vigilance restent dans le tableau d'analyse.
+      initSIGMapLayers();
+
+      // Suivi curseur GPS
+      map.on('mousemove', function(e) {
+        const lat = e.latlng.lat.toFixed(6);
+        const lon = e.latlng.lng.toFixed(6);
+        const latDir = lat >= 0 ? 'N' : 'S';
+        const lonDir = lon >= 0 ? 'E' : 'W';
+        document.getElementById('cursor-coords').textContent =
+          `Lat: ${Math.abs(lat)}° ${latDir} | Lon: ${Math.abs(lon)}° ${lonDir}`;
+      });
+
+      // Niveau de zoom
+      map.on('zoomend', function() {
+        document.getElementById('zoom-level-indicator').textContent = `Z: ${map.getZoom()}`;
+      });
+
+      // Clic sur la carte pour capture GPS si le panneau GPS est ouvert
+      map.on('click', function(e) {
+        const gpsPanel = document.getElementById('gps-tool-panel');
+        if (!gpsPanel.classList.contains('hidden')) {
+          const lat = parseFloat(e.latlng.lat.toFixed(6));
+          const lon = parseFloat(e.latlng.lng.toFixed(6));
+          document.getElementById('gps-lat').value = lat;
+          document.getElementById('gps-lon').value = lon;
+
+          if (tempClickMarker) {
+            map.removeLayer(tempClickMarker);
+          }
+          tempClickMarker = L.circleMarker([lat, lon], {
+            radius: 9,
+            color: '#2563eb',
+            fillColor: '#3b82f6',
+            fillOpacity: 0.7,
+            weight: 3
+          }).addTo(map).bindPopup(`<strong>Position capturée</strong><br>Lat: ${lat}, Lon: ${lon}`).openPopup();
+
+          showToast(`Coordonnées capturées : ${lat}, ${lon}`, 'info');
+        }
+      });
+    }
+
+    function switchBaseLayer(key) {
+      if (!baseLayers[key] || key === currentBaseLayerKey) return;
+      map.removeLayer(baseLayers[currentBaseLayerKey]);
+      baseLayers[key].addTo(map);
+      currentBaseLayerKey = key;
+
+      // Mise à jour visuelle des boutons
+      document.querySelectorAll('.base-layer-btn').forEach(btn => {
+        btn.classList.remove('bg-blue-600', 'text-white', 'font-bold');
+        btn.classList.add('bg-slate-100', 'text-slate-700', 'font-semibold');
+      });
+      const activeBtn = document.getElementById(`layer-btn-${key}`);
+      if (activeBtn) {
+        activeBtn.classList.remove('bg-slate-100', 'text-slate-700', 'font-semibold');
+        activeBtn.classList.add('bg-blue-600', 'text-white', 'font-bold');
+      }
+    }
+
+    function escapeHTML(value) {
+      return String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
+    }
+
+    function bassinSIGPourPoint(lat, lon) {
+      for (const feature of SIG_LAYER_DATA.bassins.features) {
+        const ring = feature.geometry.coordinates[0];
+        let inside = false;
+        for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+          const [xi, yi] = ring[i], [xj, yj] = ring[j];
+          const crosses = ((yi > lat) !== (yj > lat)) && (lon < (xj - xi) * (lat - yi) / ((yj - yi) || 1e-12) + xi);
+          if (crosses) inside = !inside;
+        }
+        if (inside) return feature.properties.name;
+      }
+      return 'Bassin non déterminé';
+    }
+
+    function texteRechercheSIG(item, kind) {
+      const props = kind === 'barrage'
+        ? [item.name, item.agence, item.oued, item.province, item.bassin]
+        : [item.name, item.dpe, item.oued, item.ire, item.bassin];
+      return props.filter(Boolean).join(' ').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+    }
+
+    function bassinCorrespondSIG(pointBasin, selectedBasin) {
+      if (selectedBasin === 'ALL') return true;
+      if (selectedBasin === 'MAROC') return !String(pointBasin).toLowerCase().includes('nord-afrique');
+      const norm = value => String(value || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\bet\b/g, '').replace(/[^a-z0-9]/g, '');
+      return norm(pointBasin) === norm(selectedBasin) || norm(pointBasin).includes(norm(selectedBasin)) || norm(selectedBasin).includes(norm(pointBasin));
+    }
+
+    function imprimerCarteSIG() {
+      if (!map) return;
+      map.closePopup();
+      document.body.classList.add('printing-sig-map');
+      map.invalidateSize();
+      setTimeout(() => window.print(), 180);
+    }
+    window.addEventListener('afterprint', () => {
+      document.body.classList.remove('printing-sig-map');
+      if (map) setTimeout(() => map.invalidateSize(), 100);
+    });
+
+    function initSIGMapLayers() {
+      sigBarrageLayer = L.layerGroup().addTo(map);
+      sigStationLayer = L.layerGroup().addTo(map);
+      sigBasinLayer = L.layerGroup().addTo(map);
+
+      refreshSIGMapFilters();
+    }
+
+    function refreshSIGMapFilters() {
+      if (!sigBarrageLayer || !sigStationLayer || !sigBasinLayer) return;
+      sigBarrageLayer.clearLayers();
+      sigStationLayer.clearLayers();
+      sigBasinLayer.clearLayers();
+      SIG_LAYER_DATA.bassins.features.forEach(feature => {
+        const props = feature.properties;
+        L.geoJSON(feature, {style: {color: props.color, weight: 2, dashArray: '6, 4', fillColor: props.color, fillOpacity: 0.10}})
+          .bindPopup(`<strong>${escapeHTML(props.name)}</strong><br>Superficie : ${escapeHTML(props.superficie)}<br>Oueds : ${escapeHTML(props.oueds)}`)
+          .addTo(sigBasinLayer);
+      });
+      const query = (document.getElementById('sig-map-search')?.value || '').trim().normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+      const selectedType = document.getElementById('sig-map-type')?.value || 'all';
+      const basinFilter = currentBasinFilter;
+
+      if (selectedType === 'all' || selectedType === 'barrages') SIG_LAYER_DATA.barrages.forEach(item => {
+        const bassin = item.bassin || bassinSIGPourPoint(item.lat, item.lon);
+        if ((query && !texteRechercheSIG({...item, bassin}, 'barrage').includes(query)) || !bassinCorrespondSIG(bassin, basinFilter)) return;
+        const popup = `<div class="text-xs space-y-1"><strong class="text-blue-700 text-sm">🏗️ ${escapeHTML(item.name)}</strong><div><b>Bassin :</b> ${escapeHTML(bassin)}</div><div><b>Agence :</b> ${escapeHTML(item.agence || 'N/A')}</div><div><b>Oued :</b> ${escapeHTML(item.oued || 'N/A')}</div><div><b>Province :</b> ${escapeHTML(item.province || 'N/A')}</div><div><b>Capacité :</b> ${escapeHTML(item.capacite || 'N/A')} Mm³ · <b>Hauteur :</b> ${escapeHTML(item.hauteur || 'N/A')} m</div><div><b>Année :</b> ${escapeHTML(item.annee || 'N/A')}</div><div class="text-slate-500">GPS : ${Number(item.lat).toFixed(6)}, ${Number(item.lon).toFixed(6)}</div><button onclick="zoomPointZero(${Number(item.lat)}, ${Number(item.lon)})" class="mt-1.5 w-full rounded bg-blue-600 hover:bg-blue-500 text-white font-bold py-1 px-2 text-[11px] cursor-pointer">🔍 Zoom Ultra HD (Point 0)</button></div>`;
+        let marker;
+        if (sigDragEnabled) {
+          const icon = L.divIcon({className: 'custom-div-icon', html: '<div style="width:14px;height:14px;border-radius:50%;background:#2563eb;border:2px solid #fbbf24;box-shadow:0 0 6px rgba(0,0,0,0.6);cursor:move;"></div>', iconSize: [14,14], iconAnchor: [7,7]});
+          marker = L.marker([item.lat, item.lon], {icon, draggable: true});
+          marker.on('dragend', e => {
+            const pos = e.target.getLatLng();
+            item.lat = Number(pos.lat.toFixed(6));
+            item.lon = Number(pos.lng.toFixed(6));
+            persistSIGData();
+            showToast(`Barrage "${item.name}" déplacé : ${item.lat}, ${item.lon}`, 'success');
+          });
+        } else {
+          marker = L.circleMarker([item.lat, item.lon], {radius: 7, fillColor: '#2563eb', color: '#fff', weight: 1.5, fillOpacity: 0.96});
+        }
+        marker.bindTooltip(document.createTextNode(item.name), {permanent: true, direction: 'right', offset: [9, 0], className: 'sig-point-label sig-point-label-barrage', interactive: false}).bindPopup(popup).addTo(sigBarrageLayer);
+      });
+
+      if (selectedType === 'all' || selectedType === 'stations') SIG_LAYER_DATA.stations.forEach(item => {
+        const bassin = item.bassin || bassinSIGPourPoint(item.lat, item.lon);
+        if ((query && !texteRechercheSIG({...item, bassin}, 'station').includes(query)) || !bassinCorrespondSIG(bassin, basinFilter)) return;
+        const popup = `<div class="text-xs space-y-1"><strong class="text-emerald-700 text-sm">🌊 ${escapeHTML(item.name)}</strong><div><b>Bassin :</b> ${escapeHTML(bassin)}</div><div><b>DPE :</b> ${escapeHTML(item.dpe || 'N/A')}</div><div><b>Oued :</b> ${escapeHTML(item.oued || 'N/A')}</div><div><b>Code IRE :</b> ${escapeHTML(item.ire || 'N/A')}</div><div><b>Surface BV :</b> ${escapeHTML(item.sbv || 'N/A')} km²</div><div class="text-slate-500">GPS : ${Number(item.lat).toFixed(6)}, ${Number(item.lon).toFixed(6)}</div><button onclick="zoomPointZero(${Number(item.lat)}, ${Number(item.lon)})" class="mt-1.5 w-full rounded bg-blue-600 hover:bg-blue-500 text-white font-bold py-1 px-2 text-[11px] cursor-pointer">🔍 Zoom Ultra HD (Point 0)</button></div>`;
+        let marker;
+        if (sigDragEnabled) {
+          const icon = L.divIcon({className: 'custom-div-icon', html: '<div style="width:12px;height:12px;border-radius:50%;background:#10b981;border:2px solid #fbbf24;box-shadow:0 0 6px rgba(0,0,0,0.6);cursor:move;"></div>', iconSize: [12,12], iconAnchor: [6,6]});
+          marker = L.marker([item.lat, item.lon], {icon, draggable: true});
+          marker.on('dragend', e => {
+            const pos = e.target.getLatLng();
+            item.lat = Number(pos.lat.toFixed(6));
+            item.lon = Number(pos.lng.toFixed(6));
+            persistSIGData();
+            showToast(`Station "${item.name}" déplacée : ${item.lat}, ${item.lon}`, 'success');
+          });
+        } else {
+          marker = L.circleMarker([item.lat, item.lon], {radius: 5.5, fillColor: '#10b981', color: '#fff', weight: 1.2, fillOpacity: 0.95});
+        }
+        marker.bindTooltip(document.createTextNode(item.name), {permanent: true, direction: 'right', offset: [9, 0], className: 'sig-point-label sig-point-label-station', interactive: false}).bindPopup(popup).addTo(sigStationLayer);
+      });
+
+
+      const barrageCount = document.getElementById('sig-barrage-count');
+      const stationCount = document.getElementById('sig-station-count');
+      if (barrageCount) barrageCount.textContent = SIG_LAYER_DATA.barrages.length;
+      if (stationCount) stationCount.textContent = SIG_LAYER_DATA.stations.length;
+      const basinToggle = document.getElementById('sig-basin-toggle');
+      if (basinToggle && map) {
+        if (basinToggle.checked && !map.hasLayer(sigBasinLayer)) sigBasinLayer.addTo(map);
+        if (!basinToggle.checked && map.hasLayer(sigBasinLayer)) map.removeLayer(sigBasinLayer);
+      }
+    }
+
+    function toggleSIGLayer(kind, visible) {
+      const layer = kind === 'barrages' ? sigBarrageLayer : kind === 'stations' ? sigStationLayer : kind === 'bassins' ? sigBasinLayer : null;
+      if (!layer || !map) return;
+      if (visible && !map.hasLayer(layer)) layer.addTo(map);
+      if (!visible && map.hasLayer(layer)) map.removeLayer(layer);
+    }
+
+    function zoomPointZero(lat, lon) {
+      if (!map) return;
+      map.flyTo([lat, lon], 21, { duration: 1.1 });
+      showToast('Zoom Ultra HD maximal (Point 0) appliqué sur l\'ouvrage.', 'info');
+    }
+
+    function toggleSIGDragMode() {
+      sigDragEnabled = !sigDragEnabled;
+      const btn = document.getElementById('btn-drag-sig');
+      if (sigDragEnabled) {
+        btn.className = 'w-full rounded-lg bg-emerald-600 hover:bg-emerald-500 px-2 py-1.5 text-[11px] font-bold text-white transition cursor-pointer';
+        btn.innerHTML = '<i class="fa-solid fa-arrows-up-down-left-right mr-1"></i>Déplacer points (Souris) : ON';
+        showToast('Mode déplacement activé : glissez les points à la souris puis sauvegardez le JSON.', 'info');
+      } else {
+        btn.className = 'w-full rounded-lg bg-amber-600 hover:bg-amber-500 px-2 py-1.5 text-[11px] font-bold text-white transition cursor-pointer';
+        btn.innerHTML = '<i class="fa-solid fa-arrows-up-down-left-right mr-1"></i>Déplacer points (Souris) : OFF';
+        showToast('Positions verrouillées.', 'success');
+      }
+      refreshSIGMapFilters();
+    }
+
+    function resetMapView() {
+      document.getElementById('sig-map-search').value = '';
+      document.getElementById('sig-map-type').value = 'all';
+      document.getElementById('basin-select').value = 'ALL';
+      currentBasinFilter = 'ALL';
+      refreshSIGMapFilters();
+      refreshUI();
+      map.flyTo([30.7, -7.8], 5.2, { duration: 0.9 });
+    }
+
+    /**
+     * =========================================================================
+     * 5. ACQUISITION DES DONNÉES HYDROMÉTÉOROLOGIQUES VIA API OPEN-METEO
+     * =========================================================================
+     */
+    async function fetchAllStationsData(manual = false) {
+      const statusDot = document.getElementById('api-status-dot');
+      const statusText = document.getElementById('api-status-text');
+      const refreshIcon = document.getElementById('refresh-icon');
+
+      statusDot.className = 'w-2.5 h-2.5 rounded-full bg-amber-400 animate-ping';
+      statusText.textContent = 'Connexion Open-Meteo...';
+      refreshIcon.classList.add('fa-spin');
+
+      try {
+        // Open-Meteo permet de requêter plusieurs coordonnées en un seul appel batch séparé par virgules
+        const lats = stations.map(s => s.lat.toFixed(4)).join(',');
+        const lons = stations.map(s => s.lon.toFixed(4)).join(',');
+
+        const url = `https://api.open-meteo.com/v1/gfs?latitude=${lats}&longitude=${lons}&hourly=precipitation,rain,soil_moisture_0_to_10cm,soil_moisture_10_to_40cm,wind_gusts_10m,temperature_2m&forecast_days=3&timezone=auto`;
+
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 12000);
+
+        const response = await fetch(url, { signal: controller.signal });
+        clearTimeout(timeoutId);
+
+        if (!response.ok) {
+          throw new Error(`HTTP ${response.status}`);
+        }
+
+        const data = await response.json();
+        const resultsArray = Array.isArray(data) ? data : [data];
+
+        // Index de l'heure courante approximative dans le tableau horaire
+        const nowHourIndex = getCurrentHourIndex(resultsArray[0]?.hourly?.time);
+
+        stations.forEach((station, idx) => {
+          const item = resultsArray[idx];
+          if (item && item.hourly) {
+            const s0 = item.hourly.soil_moisture_0_to_10cm || item.hourly.soil_moisture_0_to_7cm || [];
+            const s1 = item.hourly.soil_moisture_10_to_40cm || item.hourly.soil_moisture_7_to_28cm || [];
+            station.hourly = {
+              time: item.hourly.time.slice(nowHourIndex, nowHourIndex + 72),
+              precipitation: item.hourly.precipitation.slice(nowHourIndex, nowHourIndex + 72),
+              soil0_7: s0.slice(nowHourIndex, nowHourIndex + 72),
+              soil7_28: s1.slice(nowHourIndex, nowHourIndex + 72),
+              windGusts: item.hourly.wind_gusts_10m.slice(nowHourIndex, nowHourIndex + 72),
+              temp: item.hourly.temperature_2m.slice(nowHourIndex, nowHourIndex + 72)
+            };
+          } else {
+            station.hourly = generateRealisticFallbackHourly(station);
+          }
+        });
+
+        isDemoMode = false;
+        statusDot.className = 'w-2.5 h-2.5 rounded-full bg-emerald-400';
+        statusText.textContent = 'API Open-Meteo GFS En Ligne';
+        const nowStr = new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+        document.getElementById('last-update-label').textContent = `Dernière MàJ : ${nowStr}`;
+
+        if (manual) {
+          showToast('Données hydrométéorologiques Open-Meteo actualisées en direct.', 'success');
+        }
+      } catch (error) {
+        console.warn('Basculer en mode secours hydrométéorologique réaliste :', error);
+        isDemoMode = true;
+        stations.forEach(station => {
+          if (!station.hourly) {
+            station.hourly = generateRealisticFallbackHourly(station);
+          }
+        });
+        statusDot.className = 'w-2.5 h-2.5 rounded-full bg-orange-400';
+        statusText.textContent = 'Mode Secours / Simulation';
+        if (manual) {
+          showToast('API temporairement indisponible : maintien des données de secours.', 'warning');
+        }
+      } finally {
+        refreshIcon.classList.remove('fa-spin');
+        recomputeAllRiskMetrics();
+        refreshUI();
+        // Notifications Android uniquement pour des données Open-Meteo réelles.
+        // Le mode de secours est une simulation et ne doit pas déclencher de fausse alerte.
+        if (window.AndroidAlerts && typeof window.AndroidAlerts.setCriticalAlerts === 'function') {
+          const criticalStations = isDemoMode ? [] : stations
+            .filter(station => station.metrics && station.metrics.level === 'ROUGE')
+            .map(station => ({ name: station.name, basin: station.basin, score: station.metrics.riskScore }));
+          window.AndroidAlerts.setCriticalAlerts(JSON.stringify(criticalStations));
+        }
+      }
+    }
+
+    function getCurrentHourIndex(timeArray) {
+      if (!Array.isArray(timeArray) || timeArray.length === 0) return 0;
+      const nowMs = Date.now();
+      let bestIdx = 0;
+      let minDiff = Infinity;
+      for (let i = 0; i < Math.min(timeArray.length, 30); i++) {
+        const t = new Date(timeArray[i]).getTime();
+        const diff = Math.abs(t - nowMs);
+        if (diff < minDiff) {
+          minDiff = diff;
+          bestIdx = i;
+        }
+      }
+      return bestIdx;
+    }
+
+    /**
+     * Générateur de données hydrométéorologiques réalistes en cas de coupure réseau
+     * (Simule des cellules convectives sur le Haut Atlas, le Rif et le Sud-Est)
+     */
+    function generateRealisticFallbackHourly(station) {
+      const times = [];
+      const precipitation = [];
+      const soil0_7 = [];
+      const soil7_28 = [];
+      const windGusts = [];
+      const temp = [];
+
+      const now = new Date();
+      now.setMinutes(0, 0, 0);
+
+      // Profil convectif selon géographie
+      const isHighRiskZone = ['st-ourika', 'st-tata', 'st-chefchaouen', 'st-errachidia', 'st-taza', 'st-taroudant'].includes(station.id);
+      const isModerateZone = ['st-marrakech', 'st-fes', 'st-benimellal', 'st-ouarzazate', 'st-guelmim', 'st-nador'].includes(station.id);
+
+      const seed = station.name.length * 7;
+
+      for (let h = 0; h < 72; h++) {
+        const dt = new Date(now.getTime() + h * 3600000);
+        times.push(dt.toISOString().slice(0, 16));
+
+        let rainVal = 0;
+                let baseSoil = isHighRiskZone ? 0.34 : isModerateZone ? 0.26 : 0.16;
+
+        if (isHighRiskZone && (h >= 1 && h <= 5)) {
+          rainVal = Number((12 + ((seed + h * 9) % 22)).toFixed(1));
+                    baseSoil = 0.43;
+        } else if (isModerateZone && (h >= 2 && h <= 8)) {
+          rainVal = Number((4.5 + ((seed + h * 5) % 11)).toFixed(1));
+                    baseSoil = 0.33;
+        } else if ((h % 14 === 0) && station.lat > 33) {
+          rainVal = Number((((seed + h) % 4) * 0.8).toFixed(1));
+        }
+
+        precipitation.push(rainVal);
+                soil0_7.push(Number(Math.min(0.49, baseSoil + rainVal * 0.003).toFixed(3)));
+        soil7_28.push(Number(Math.min(0.48, baseSoil * 0.95).toFixed(3)));
+        windGusts.push(Math.round(22 + rainVal * 1.6 + ((seed + h) % 25)));
+        temp.push(Number((19 - (station.alt / 220) + Math.sin(h / 3.8) * 5).toFixed(1)));
+      }
+
+      return { time: times, precipitation, soil0_7, soil7_28, windGusts, temp };
+    }
+
+    /**
+     * =========================================================================
+     * 6. ALGORITHME D'ÉVALUATION DU RISQUE DE CRUE ÉCLAIR (FLASH FLOOD INDEX)
+     * =========================================================================
+     */
+    function recomputeAllRiskMetrics() {
+      const hCount = currentHorizon;
+
+      stations.forEach(station => {
+        const h = station.hourly;
+        if (!h) return;
+
+        const sliceLen = Math.min(hCount, h.precipitation.length);
+        const precipSlice = h.precipitation.slice(0, sliceLen);
+        const windSlice = h.windGusts.slice(0, sliceLen);
+        const soil0Slice = h.soil0_7.slice(0, sliceLen);
+        const soil7Slice = h.soil7_28.slice(0, sliceLen);
+
+        const cumulRain = precipSlice.reduce((acc, v) => acc + (v || 0), 0);
+        const maxIntensity = Math.max(0, ...precipSlice.map(v => v || 0));
+        const maxWind = Math.max(0, ...windSlice.map(v => v || 0));
+        const currentTemp = h.temp[0] ?? 18;
+
+        // Humidité volumétrique moyenne du sol convertie en % de saturation
+        const avgSoilVol = ((soil0Slice[0] || 0.15) * 0.6 + (soil7Slice[0] || 0.15) * 0.4);
+        const soilSaturationPct = Math.min(100, Math.round((avgSoilVol / 0.46) * 100));
+
+        // Facteur de vulnérabilité topographique (Relief / Point Noir / Radier)
+        const reliefFactor = station.type === 'Point Noir / Radier' ? 1.25 :
+                             station.alt > 900 ? 1.15 : 1.0;
+
+        // Calcul du Score Composite de Crue Éclair GFS (0 - 100) basé uniquement sur Pluie + Intensité + Sol
+        const cumulThreshold = hCount <= 3 ? 25 : hCount <= 6 ? 35 : hCount <= 24 ? 55 : 80;
+        const rainCumulScore = Math.min(50, (cumulRain / cumulThreshold) * 40);
+        const intensityScore = Math.min(40, (maxIntensity / 20) * 35);
+        const soilScore = soilSaturationPct >= 75 ? 15 : soilSaturationPct >= 55 ? 8 : 2;
+
+        const rawScore = (rainCumulScore + intensityScore + soilScore) * reliefFactor;
+        const riskScore = Math.min(100, Math.round(rawScore));
+
+        // Détermination du niveau de vigilance (Vert, Jaune, Orange, Rouge)
+        let level = 'VERT';
+        let label = 'Vigilance Verte (Normal)';
+        let colorHex = '#16a34a';
+        let diagnostic = '';
+
+        if (riskScore >= 68 || maxIntensity >= 25 || (cumulRain >= cumulThreshold * 1.35)) {
+          level = 'ROUGE';
+          label = 'Vigilance Rouge (Grave)';
+          colorHex = '#dc2626';
+          diagnostic = `ALERTE CRUE ÉCLAIR GRAVE (GFS) : Fortes lames d'eau prévues (${cumulRain.toFixed(1)} mm sur ${hCount}h, pointe à ${maxIntensity.toFixed(1)} mm/h) sur sol saturé à ${soilSaturationPct}%. Risque critique de montée subite des oueds, submersion des radiers et inondation éclair.`;
+        } else if (riskScore >= 42 || maxIntensity >= 12 || (cumulRain >= cumulThreshold * 0.85)) {
+          level = 'ORANGE';
+          label = 'Vigilance Orange (Modéré)';
+          colorHex = '#ea580c';
+          diagnostic = `RISQUE MODÉRÉ À ÉLEVÉ DE CRUE (GFS) : Précipitations soutenues générant ${cumulRain.toFixed(1)} mm (max ${maxIntensity.toFixed(1)} mm/h) sur des sols saturés à ${soilSaturationPct}%. Ruissellement urbain important et débordement possible des oueds et points bas.`;
+        } else if (riskScore >= 20 || maxIntensity >= 4 || cumulRain >= 6) {
+          level = 'JAUNE';
+          label = 'Vigilance Jaune (Faible)';
+          colorHex = '#eab308';
+          diagnostic = `VIGILANCE MÉTÉO / HYDROLOGIQUE (GFS) : Averses localement marquées (${cumulRain.toFixed(1)} mm sur ${hCount}h, pointe ${maxIntensity.toFixed(1)} mm/h). Surveillance requise au niveau des passages à gué et radiers submersibles.`;
+        } else {
+          level = 'VERT';
+          label = 'Vigilance Verte (Rien)';
+          colorHex = '#16a34a';
+          diagnostic = `SITUATION HYDROLOGIQUE CALME (GFS) : Précipitations faibles ou nulles (${cumulRain.toFixed(1)} mm sur ${hCount}h). Écoulements normaux dans le bassin ${station.basin}. Aucune menace de crue éclair détectée.`;
+        }
+
+        station.metrics = {
+          cumulRain: Number(cumulRain.toFixed(1)),
+          maxIntensity: Number(maxIntensity.toFixed(1)),
+          soilSaturationPct,
+          maxWind,
+          currentTemp,
+          riskScore,
+          level,
+          label,
+          colorHex,
+          diagnostic
+        };
+      });
+    }
+
+    /**
+     * =========================================================================
+     * 7. MISE À JOUR DE L'INTERFACE (CARTE, COMPTEURS, LISTE, GRAPHIQUES)
+     * =========================================================================
+     */
+    function refreshUI() {
+      const filteredStations = getFilteredStations();
+      updateVigilanceCounters(filteredStations);
+      renderStationsList(filteredStations);
+
+      // Mettre à jour la fiche détaillée
+      const selected = stations.find(s => s.id === selectedStationId) || filteredStations[0] || stations[0];
+      if (selected) {
+        selectedStationId = selected.id;
+        renderStationDetail(selected);
+      }
+    }
+
+    function getFilteredStations() {
+      const searchQuery = (document.getElementById('station-search')?.value || '').trim().toLowerCase();
+
+      return stations.filter(st => {
+        // Filtre Bassin
+        if (currentBasinFilter === 'MAROC') {
+          if (st.basin === 'Nord-Afrique') return false;
+        } else if (currentBasinFilter !== 'ALL') {
+          if (st.basin !== currentBasinFilter) return false;
+        }
+
+        // Filtre Vigilance
+        if (currentVigilanceFilter !== 'ALL') {
+          if (st.metrics?.level !== currentVigilanceFilter) return false;
+        }
+
+        // Filtre Recherche texte
+        if (searchQuery) {
+          const hay = `${st.name} ${st.region} ${st.basin} ${st.type}`.toLowerCase();
+          if (!hay.includes(searchQuery)) return false;
+        }
+
+        return true;
+      });
+    }
+
+    function updateVigilanceCounters(list) {
+      // Les compteurs reflètent le bassin sélectionné (avant filtre par couleur pour garder la vue d'ensemble)
+      const basinStations = stations.filter(st => {
+        if (currentBasinFilter === 'MAROC') return st.basin !== 'Nord-Afrique';
+        if (currentBasinFilter !== 'ALL') return st.basin === currentBasinFilter;
+        return true;
+      });
+
+      const counts = { ROUGE: 0, ORANGE: 0, JAUNE: 0, VERT: 0 };
+      basinStations.forEach(st => {
+        const lvl = st.metrics?.level || 'VERT';
+        counts[lvl]++;
+      });
+
+      document.getElementById('count-ROUGE').textContent = counts.ROUGE;
+      document.getElementById('count-ORANGE').textContent = counts.ORANGE;
+      document.getElementById('count-JAUNE').textContent = counts.JAUNE;
+      document.getElementById('count-VERT').textContent = counts.VERT;
+      document.getElementById('total-visible-count').textContent = list.length;
+
+      // Mise en évidence de la carte de filtre active
+      ['ROUGE', 'ORANGE', 'JAUNE', 'VERT'].forEach(lvl => {
+        const card = document.getElementById(`card-vig-${lvl}`);
+        if (currentVigilanceFilter === lvl) {
+          card.classList.add('ring-2', 'ring-slate-900', 'scale-[1.03]');
+        } else {
+          card.classList.remove('ring-2', 'ring-slate-900', 'scale-[1.03]');
+        }
+      });
+    }
+
+    function renderStationsList(filteredStations = null) {
+      const list = filteredStations || getFilteredStations();
+      const container = document.getElementById('stations-ranking-list');
+
+      // Tri par score de risque décroissant puis par cumul de pluie
+      const sorted = [...list].sort((a, b) => {
+        if (b.metrics.riskScore !== a.metrics.riskScore) {
+          return b.metrics.riskScore - a.metrics.riskScore;
+        }
+        return b.metrics.cumulRain - a.metrics.cumulRain;
+      });
+
+      if (sorted.length === 0) {
+        container.innerHTML = `
+          <div class="p-4 text-center text-xs text-slate-500 bg-white rounded-xl border border-slate-200">
+            Aucune station ne correspond aux filtres sélectionnés.
+          </div>
+        `;
+        return;
+      }
+
+      container.innerHTML = sorted.map(st => {
+        const m = st.metrics;
+        const isSelected = st.id === selectedStationId;
+        const badgeColors = {
+          ROUGE: 'bg-red-600 text-white',
+          ORANGE: 'bg-orange-600 text-white',
+          JAUNE: 'bg-yellow-400 text-slate-900',
+          VERT: 'bg-green-600 text-white'
+        };
+
+        return `
+          <div onclick="selectStation('${st.id}', true)"
+            class="p-2.5 rounded-xl border transition cursor-pointer flex items-center justify-between gap-2 ${
+              isSelected
+                ? 'bg-blue-50/90 border-blue-500 shadow-xs'
+                : 'bg-white hover:bg-slate-50 border-slate-200'
+            }">
+            <div class="min-w-0 flex-1">
+              <div class="flex items-center gap-1.5">
+                <span class="px-1.5 py-0.5 rounded text-[9px] font-extrabold uppercase ${badgeColors[m.level]}">
+                  ${m.level}
+                </span>
+                <span class="text-xs font-bold text-slate-900 truncate">${st.name}</span>
+              </div>
+              <div class="text-[10px] text-slate-500 truncate mt-0.5">
+                ${st.basin} • ${st.type}
+              </div>
+            </div>
+
+            <div class="text-right flex-shrink-0">
+              <div class="text-xs font-mono font-extrabold text-blue-700">${m.cumulRain} mm</div>
+              <div class="text-[10px] font-mono text-slate-500">${m.maxIntensity} mm/h • Sol ${m.soilSaturationPct}%</div>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function renderStationDetail(st) {
+      const m = st.metrics;
+      const badge = document.getElementById('detail-badge');
+      const badgeStyles = {
+        ROUGE: 'bg-red-600 text-white',
+        ORANGE: 'bg-orange-600 text-white',
+        JAUNE: 'bg-yellow-400 text-slate-900',
+        VERT: 'bg-green-600 text-white'
+      };
+
+      badge.className = `px-2.5 py-0.5 rounded-md text-[10px] font-extrabold uppercase ${badgeStyles[m.level]}`;
+      badge.textContent = m.label;
+
+      document.getElementById('detail-type').textContent = st.type;
+      document.getElementById('detail-name').textContent = st.name;
+      document.getElementById('detail-subtitle').textContent =
+        `${st.basin} • ${st.region} • GPS: ${st.lat.toFixed(3)}°N, ${st.lon.toFixed(3)}°`;
+
+      document.querySelectorAll('.horizon-label').forEach(el => el.textContent = `${currentHorizon}h`);
+      document.getElementById('metric-rain-cumul').textContent = `${m.cumulRain} mm`;
+      document.getElementById('metric-rain-max').textContent = `${m.maxIntensity} mm/h`;
+      document.getElementById('metric-cape').textContent = `${m.riskScore} / 100`;
+      document.getElementById('metric-soil').textContent = `${m.soilSaturationPct} %`;
+      document.getElementById('metric-wind').textContent = `${m.maxWind} km/h`;
+      document.getElementById('metric-temp').textContent = `${m.currentTemp} °C`;
+
+      const diagBox = document.getElementById('detail-diagnostic');
+      const diagColors = {
+        ROUGE: 'bg-red-50 border-red-300 text-red-900',
+        ORANGE: 'bg-orange-50 border-orange-300 text-orange-900',
+        JAUNE: 'bg-yellow-50 border-yellow-300 text-yellow-900',
+        VERT: 'bg-emerald-50/70 border-emerald-200 text-slate-800'
+      };
+      diagBox.className = `p-2.5 rounded-xl border text-xs mb-3 leading-relaxed font-medium ${diagColors[m.level]}`;
+      diagBox.innerHTML = `<i class="fa-solid fa-wave-square mr-1.5"></i>${m.diagnostic}`;
+
+      updateHydroChart(st);
+    }
+
+    /**
+     * =========================================================================
+     * 8. GRAPHIQUE HORAIRE INTERACTIF (CHART.JS : PRÉCIPITATIONS & CAPE)
+     * =========================================================================
+     */
+    function updateHydroChart(st) {
+      const ctx = document.getElementById('hydroChart').getContext('2d');
+      const h = st.hourly;
+      if (!h) return;
+
+      // Afficher les 36 prochaines heures pour une excellente lisibilité
+      const displayLen = Math.min(36, h.time.length);
+      const labels = h.time.slice(0, displayLen).map(t => {
+        const d = new Date(t);
+        return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')} ${String(d.getHours()).padStart(2, '0')}h`;
+      });
+
+      const precipData = h.precipitation.slice(0, displayLen);
+      const soilData = h.soil0_7.slice(0, displayLen).map(v => Math.min(100, Math.round(((v || 0.15) / 0.46) * 100)));
+
+      if (hydroChart) {
+        hydroChart.destroy();
+      }
+
+      hydroChart = new Chart(ctx, {
+        type: 'bar',
+        data: {
+          labels,
+          datasets: [
+            {
+              type: 'bar',
+              label: 'Précipitations GFS (mm/h)',
+              data: precipData,
+              backgroundColor: 'rgba(37, 99, 235, 0.8)',
+              borderColor: '#1d4ed8',
+              borderWidth: 1,
+              borderRadius: 4,
+              yAxisID: 'yRain',
+              order: 2
+            },
+            {
+              type: 'line',
+              label: 'Humidité Sol (%)',
+              data: soilData,
+              borderColor: '#059669',
+              backgroundColor: 'rgba(5, 150, 105, 0.15)',
+              borderWidth: 2,
+              pointRadius: 1.5,
+              tension: 0.35,
+              fill: true,
+              yAxisID: 'yCape',
+              order: 1
+            }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          interaction: {
+            mode: 'index',
+            intersect: false
+          },
+          plugins: {
+            legend: {
+              display: true,
+              position: 'top',
+              labels: {
+                boxWidth: 10,
+                font: { size: 10, family: 'Inter', weight: '600' }
+              }
+            }
+          },
+          scales: {
+            x: {
+              ticks: { maxRotation: 0, autoSkip: true, maxTicksLimit: 8, font: { size: 9 } },
+              grid: { display: false }
+            },
+            yRain: {
+              type: 'linear',
+              position: 'left',
+              beginAtZero: true,
+              suggestedMax: 15,
+              title: { display: true, text: 'mm/h', font: { size: 9, weight: 'bold' } },
+              ticks: { font: { size: 9 } }
+            },
+            yCape: {
+              type: 'linear',
+              position: 'right',
+              beginAtZero: true,
+              suggestedMax: 100,
+              grid: { drawOnChartArea: false },
+              title: { display: true, text: 'Sol %', font: { size: 9, weight: 'bold' } },
+              ticks: { font: { size: 9 } }
+            }
+          }
+        }
+      });
+    }
+
+    /**
+     * =========================================================================
+     * 9. INTERACTIONS UTILISATEUR, FILTRES & OUTIL GPS
+     * =========================================================================
+     */
+    function setHorizon(hours) {
+      currentHorizon = hours;
+      document.querySelectorAll('.horizon-btn').forEach(btn => {
+        const val = parseInt(btn.getAttribute('data-horizon'), 10);
+        if (val === hours) {
+          btn.className = 'horizon-btn px-2.5 py-1 rounded-md text-xs font-bold transition cursor-pointer bg-blue-600 text-white shadow-xs';
+        } else {
+          btn.className = 'horizon-btn px-2.5 py-1 rounded-md text-xs font-semibold text-slate-700 hover:bg-white transition cursor-pointer';
+        }
+      });
+
+      recomputeAllRiskMetrics();
+      refreshUI();
+    }
+
+    function onBasinChange(basinKey) {
+      currentBasinFilter = basinKey;
+      refreshSIGMapFilters();
+      const target = BASIN_BOUNDS[basinKey];
+      if (target && map) {
+        map.flyTo(target.center, target.zoom, { duration: 0.85 });
+      }
+      refreshUI();
+    }
+
+    function setVigilanceFilter(level) {
+      if (currentVigilanceFilter === level && level !== 'ALL') {
+        currentVigilanceFilter = 'ALL';
+      } else {
+        currentVigilanceFilter = level;
+      }
+      refreshUI();
+    }
+
+    function selectStation(id, flyToStation = false) {
+      selectedStationId = id;
+      const st = stations.find(s => s.id === id);
+      if (!st) return;
+
+      if (flyToStation && map) {
+        map.flyTo([st.lat, st.lon], Math.max(map.getZoom(), 9), { duration: 0.7 });
+      }
+      refreshUI();
+    }
+
+    function toggleGpsPanel(forceState = null) {
+      const panel = document.getElementById('gps-tool-panel');
+      const shouldShow = forceState !== null ? forceState : panel.classList.contains('hidden');
+
+      if (shouldShow) {
+        panel.classList.remove('hidden');
+        if (!editingStationId) {
+          document.getElementById('gps-form').reset();
+        }
+      } else {
+        panel.classList.add('hidden');
+        editingStationId = null;
+        if (tempClickMarker) {
+          map.removeLayer(tempClickMarker);
+          tempClickMarker = null;
+        }
+      }
+    }
+
+    function editSelectedStationCoords() {
+      const st = stations.find(s => s.id === selectedStationId);
+      if (!st) return;
+      editingStationId = st.id;
+      document.getElementById('gps-name').value = st.name;
+      document.getElementById('gps-lat').value = st.lat;
+      document.getElementById('gps-lon').value = st.lon;
+      document.getElementById('gps-type').value = st.type;
+      document.getElementById('gps-basin').value = st.basin;
+      toggleGpsPanel(true);
+      showToast(`Modification GPS de : ${st.name}`, 'info');
+    }
+
+    function synchroniserStationAlerteSIG(station) {
+      if (!station) return;
+      SIG_LAYER_DATA.barrages = SIG_LAYER_DATA.barrages.filter(item => item.alertId !== station.id);
+      SIG_LAYER_DATA.stations = SIG_LAYER_DATA.stations.filter(item => item.alertId !== station.id);
+      station.sig_link = true;
+      const base = { uid: `alerte:${station.id}`, alertId: station.id, name: station.name, lat: station.lat, lon: station.lon, bassin: station.basin, source: 'Hydro Alerte' };
+      if (station.type === 'Barrage') SIG_LAYER_DATA.barrages.push({...base, agence: station.basin, province: station.region, oued: 'N/A', capacite: 'N/A', hauteur: 'N/A', annee: 'N/A'});
+      else SIG_LAYER_DATA.stations.push({...base, dpe: station.region, oued: 'N/A', ire: station.id, sbv: 'N/A'});
+      persistSIGData();
+      refreshSIGMapFilters();
+    }
+
+    async function handleAddOrUpdateStation(e) {
+      e.preventDefault();
+      const name = document.getElementById('gps-name').value.trim();
+      const lat = parseFloat(document.getElementById('gps-lat').value);
+      const lon = parseFloat(document.getElementById('gps-lon').value);
+      const type = document.getElementById('gps-type').value;
+      const basin = document.getElementById('gps-basin').value;
+
+      if (isNaN(lat) || isNaN(lon) || lat < -90 || lat > 90 || lon < -180 || lon > 180) {
+        showToast('Coordonnées GPS invalides.', 'warning');
+        return;
+      }
+
+      if (editingStationId) {
+        const idx = stations.findIndex(s => s.id === editingStationId);
+        if (idx !== -1) {
+          stations[idx].name = name;
+          stations[idx].lat = lat;
+          stations[idx].lon = lon;
+          stations[idx].type = type;
+          stations[idx].basin = basin;
+          stations[idx].region = basin;
+          selectedStationId = editingStationId;
+        }
+        editingStationId = null;
+        showToast(`Coordonnées mises à jour pour ${name}.`, 'success');
+      } else {
+        const newId = 'st-custom-' + Date.now();
+        stations.unshift({
+          id: newId,
+          name,
+          region: basin,
+          basin,
+          type,
+          lat,
+          lon,
+          alt: 350,
+          sig_link: true
+        });
+        selectedStationId = newId;
+        showToast(`Nouveau point intégré : ${name}.`, 'success');
+      }
+
+      synchroniserStationAlerteSIG(stations.find(s => s.id === selectedStationId));
+
+      if (!persistStations()) showToast('Point enregistré pour cette session, mais le stockage local est indisponible. Exportez le JSON pour le conserver.', 'warning');
+
+      toggleGpsPanel(false);
+      await fetchAllStationsData(false);
+      map.flyTo([lat, lon], 10, { duration: 0.8 });
+    }
+
+    function exportStationsJSON() {
+      document.getElementById('jsonMenu').classList.add('hidden');
+      const data = { format: 'Hydro_Alerte_SIG_Maroc', version: 2, exported_at: new Date().toISOString(), barrages: SIG_LAYER_DATA.barrages, stations: SIG_LAYER_DATA.stations, alert_stations: stations.map(stationDataOnly), bassins: SIG_LAYER_DATA.bassins, oueds: SIG_LAYER_DATA.oueds, map_labels: SIG_LAYER_DATA.map_labels, map_layers: SIG_LAYER_DATA.map_layers };
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json;charset=utf-8' });
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(blob);
+      link.download = 'Hydro_Alerte_Maroc_stations.json';
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+      showToast('Fichier JSON Hydro Alerte + SIG téléchargé.', 'success');
+    }
+
+    function importStationsJSON(event) {
+      const file = event.target.files && event.target.files[0];
+      event.target.value = '';
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = async function() {
+        try {
+          const data = JSON.parse(reader.result);
+          if (!data || (!Array.isArray(data.alert_stations) && !Array.isArray(data.stations))) throw new Error('Le fichier doit contenir les listes de stations JSON.');
+          const stationRows = Array.isArray(data.stations) ? data.stations : [];
+          const legacyAlertFile = !Array.isArray(data.alert_stations) && stationRows.some(item => item && (item.id || item.region));
+          const alertRows = Array.isArray(data.alert_stations) ? data.alert_stations : (legacyAlertFile ? stationRows : []);
+          const sigRows = Array.isArray(data.sig_stations) ? data.sig_stations : (legacyAlertFile ? [] : stationRows);
+          const barrageRows = Array.isArray(data.barrages) ? data.barrages : [];
+          [...alertRows, ...sigRows, ...barrageRows].forEach(item => {
+            if (!item || typeof item.name !== 'string' || !item.name.trim() || !Number.isFinite(Number(item.lat)) || !Number.isFinite(Number(item.lon)) || Number(item.lat) < -90 || Number(item.lat) > 90 || Number(item.lon) < -180 || Number(item.lon) > 180) throw new Error('Un point contient un nom ou des coordonnées invalides.');
+          });
+          let added = 0, updated = 0;
+          alertRows.forEach(item => {
+            const incoming = { ...item, id: typeof item.id === 'string' && item.id ? item.id : `st-custom-${Date.now()}-${added}`, lat: Number(item.lat), lon: Number(item.lon), alt: Number(item.alt) || 350 };
+            const current = stations.find(station => station.id === incoming.id);
+            if (current) { Object.assign(current, stationDataOnly(incoming)); updated++; }
+            else { stations.push(stationDataOnly(incoming)); added++; }
+          });
+          mergeSIGRows('barrage', barrageRows);
+          mergeSIGRows('station', sigRows);
+          if (data.bassins && Array.isArray(data.bassins.features)) SIG_LAYER_DATA.bassins = data.bassins;
+          if (Array.isArray(data.oueds)) SIG_LAYER_DATA.oueds = data.oueds;
+          persistStations();
+          persistSIGData();
+          if (!stations.some(station => station.id === selectedStationId)) selectedStationId = stations[0]?.id || null;
+          refreshSIGMapFilters();
+          await fetchAllStationsData(false);
+          showToast(`JSON fusionné : ${SIG_LAYER_DATA.barrages.length} barrages et ${SIG_LAYER_DATA.stations.length} stations SIG.`, 'success');
+        } catch (error) { showToast(`Import JSON impossible : ${error.message}`, 'warning'); }
+      };
+      reader.onerror = () => showToast('Impossible de lire ce fichier JSON.', 'warning');
+      reader.readAsText(file, 'UTF-8');
+    }
+
+    /**
+     * =========================================================================
+     * 10. GÉNÉRATION DU BULLETIN SPÉCIAL DE VIGILANCE HYDROLOGIQUE
+     * =========================================================================
+     */
+    function openBulletinModal() {
+      const now = new Date();
+      const dateStr = now.toLocaleDateString('fr-FR', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
+      const timeStr = now.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+
+      const rouges = stations.filter(s => s.metrics.level === 'ROUGE');
+      const oranges = stations.filter(s => s.metrics.level === 'ORANGE');
+      const jaunes = stations.filter(s => s.metrics.level === 'JAUNE');
+
+      const topStations = [...stations]
+        .sort((a, b) => b.metrics.riskScore - a.metrics.riskScore)
+        .slice(0, 12);
+
+      const html = `
+        <div class="border-b-2 border-slate-900 pb-4 flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <div class="text-xs font-extrabold uppercase tracking-widest text-blue-800">Royaume du Maroc • Veille Hydrométéorologique Opérationnelle</div>
+            <h1 class="text-xl font-black text-slate-900 mt-0.5">BULLETIN DE PRÉVISION ET D'ANNONCE PRÉCOCE DES CRUES (DPAI)</h1>
+            <p class="text-xs text-slate-600 mt-1">Émis le ${dateStr} à ${timeStr} (Heure Maroc) • Échéance analysée : <strong>+${currentHorizon} heures</strong></p>
+          </div>
+          <div class="px-3.5 py-2 rounded-xl border-2 ${
+            rouges.length > 0 ? 'border-red-600 bg-red-50 text-red-800' :
+            oranges.length > 0 ? 'border-orange-600 bg-orange-50 text-orange-800' :
+            jaunes.length > 0 ? 'border-yellow-500 bg-yellow-50 text-yellow-900' :
+            'border-green-600 bg-green-50 text-green-800'
+          } text-right">
+            <div class="text-[10px] font-bold uppercase">Niveau Global Réseau</div>
+            <div class="text-base font-black">${
+              rouges.length > 0 ? 'ALERTE ROUGE ACTIVATE' :
+              oranges.length > 0 ? 'VIGILANCE ORANGE' :
+              jaunes.length > 0 ? 'VIGILANCE JAUNE' : 'SITUATION NORMALE'
+            }</div>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-4 gap-3 text-center">
+          <div class="p-3 rounded-xl bg-red-50 border border-red-200">
+            <div class="text-xs font-bold text-red-700">Vigilance Rouge</div>
+            <div class="text-2xl font-black text-red-600">${rouges.length}</div>
+          </div>
+          <div class="p-3 rounded-xl bg-orange-50 border border-orange-200">
+            <div class="text-xs font-bold text-orange-700">Vigilance Orange</div>
+            <div class="text-2xl font-black text-orange-600">${oranges.length}</div>
+          </div>
+          <div class="p-3 rounded-xl bg-yellow-50 border border-yellow-200">
+            <div class="text-xs font-bold text-yellow-800">Vigilance Jaune</div>
+            <div class="text-2xl font-black text-yellow-600">${jaunes.length}</div>
+          </div>
+          <div class="p-3 rounded-xl bg-green-50 border border-green-200">
+            <div class="text-xs font-bold text-green-700">Vigilance Verte</div>
+            <div class="text-2xl font-black text-green-600">${stations.length - rouges.length - oranges.length - jaunes.length}</div>
+          </div>
+        </div>
+
+        <div>
+          <h4 class="font-extrabold text-slate-900 uppercase text-xs tracking-wider mb-2">1. Synthèse de la Situation Hydrométéorologique</h4>
+          <p class="text-xs text-slate-700 leading-relaxed bg-slate-50 p-3 rounded-xl border border-slate-200">
+            L'analyse croisée des champs de précipitations horaires du modèle GFS et de l'humidité superficielle des sols sur le Maroc et l'Afrique du Nord met en évidence
+            <strong>${rouges.length} station(s) en vigilance rouge</strong>, <strong>${oranges.length} en vigilance orange</strong> et <strong>${jaunes.length} en vigilance jaune</strong> sur l'horizon +${currentHorizon}h.
+            Une attention particulière doit être portée aux bassins versants à temps de concentration rapide (Haut Atlas, Rif, Anti-Atlas et oueds présahariens) ainsi qu'aux radiers submersibles.
+          </p>
+        </div>
+
+        <div>
+          <h4 class="font-extrabold text-slate-900 uppercase text-xs tracking-wider mb-2">2. Tableau des Stations & Bassins les Plus Exposés</h4>
+          <div class="overflow-x-auto border border-slate-300 rounded-xl">
+            <table class="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr class="bg-slate-100 border-b border-slate-300 text-slate-700">
+                  <th class="p-2 font-bold">Vigilance</th>
+                  <th class="p-2 font-bold">Station / Point Noir</th>
+                  <th class="p-2 font-bold">Bassin (ABH)</th>
+                  <th class="p-2 font-bold text-right">Cumul (${currentHorizon}h)</th>
+                  <th class="p-2 font-bold text-right">Max (mm/h)</th>
+                  <th class="p-2 font-bold text-right">Score</th>
+                  <th class="p-2 font-bold text-right">Sol</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${topStations.map(st => `
+                  <tr class="border-b border-slate-200">
+                    <td class="p-2 font-bold" style="color:${st.metrics.colorHex}">${st.metrics.level}</td>
+                    <td class="p-2 font-semibold text-slate-900">${st.name}</td>
+                    <td class="p-2 text-slate-600">${st.basin}</td>
+                    <td class="p-2 text-right font-mono font-bold">${st.metrics.cumulRain} mm</td>
+                    <td class="p-2 text-right font-mono">${st.metrics.maxIntensity} mm/h</td>
+                    <td class="p-2 text-right font-mono">${st.metrics.riskScore}/100</td>
+                    <td class="p-2 text-right font-mono">${st.metrics.soilSaturationPct}%</td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="text-[11px] text-slate-500 border-t border-slate-200 pt-3 flex justify-between">
+          <span>Source : Modèles numériques Open-Meteo / DPAI WebGIS Maroc</span>
+          <span>Document opérationnel de salle de veille hydrométéorologique</span>
+        </div>
+      `;
+
+      document.getElementById('bulletin-print-area').innerHTML = html;
+      document.getElementById('bulletin-modal').classList.remove('hidden');
+    }
+
+    function closeBulletinModal() {
+      document.getElementById('bulletin-modal').classList.add('hidden');
+    }
+
+    function copyBulletinText() {
+      const text = document.getElementById('bulletin-print-area').innerText;
+      const textarea = document.createElement('textarea');
+      textarea.value = text;
+      document.body.appendChild(textarea);
+      textarea.select();
+      try {
+        document.execCommand('copy');
+        showToast('Bulletin copié dans le presse-papiers.', 'success');
+      } catch (err) {
+        showToast('Impossible de copier automatiquement.', 'warning');
+      }
+      document.body.removeChild(textarea);
+    }
+
+    /**
+     * =========================================================================
+     * 11. UTILITAIRE DE NOTIFICATION (TOAST) & DÉMARRAGE
+     * =========================================================================
+     */
+    let toastTimer = null;
+    function showToast(message, type = 'info') {
+      const box = document.getElementById('toast-box');
+      const icon = document.getElementById('toast-icon');
+      const msg = document.getElementById('toast-msg');
+
+      msg.textContent = message;
+      if (type === 'success') {
+        icon.className = 'fa-solid fa-circle-check text-emerald-400';
+      } else if (type === 'warning') {
+        icon.className = 'fa-solid fa-triangle-exclamation text-amber-400';
+      } else {
+        icon.className = 'fa-solid fa-circle-info text-sky-400';
+      }
+
+      box.classList.remove('hidden');
+      if (toastTimer) clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => {
+        box.classList.add('hidden');
+      }, 3500);
+    }
+
+    window.addEventListener('DOMContentLoaded', () => {
+      updateClocks();
+      setInterval(updateClocks, 1000);
+
+      initMap();
+      fetchAllStationsData(false);
+
+      // Actualisation automatique toutes les 10 minutes
+      setInterval(() => fetchAllStationsData(false), 600000);
+    });
+  </script>
+</body>
+</html>
