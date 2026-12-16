@@ -85,6 +85,10 @@ et le nowcast toutes les 10 minutes. Les résultats sont mis en cache en mémoir
 et exposés via `GET /api/nowcast/hsaf/latest` et `GET /api/nowcast/hsaf/status`.
 L'interface consulte le cache chaque minute. Le résultat est explicitement
 étiqueté comme nowcast expérimental basé sur précipitations satellitaires, pas radar.
+L'endpoint `GET /api/nowcast/hsaf/latest.png?lead_minutes=60&field=probability`
+reprojette la grille native géostationnaire en PNG WGS84 pour l'affichage comme
+couche Leaflet sur la carte du Maroc. `field` accepte `probability` ou `rain`.
+Le tableau `pysteps-nowcast.html` affiche désormais cette couche géoréférencée.
 
 ### Activer l'accès H-SAF (une seule intervention nécessaire)
 
