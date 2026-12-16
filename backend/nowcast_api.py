@@ -1,5 +1,7 @@
 """API FastAPI minimale exposant le moteur pySTEPS."""
 from fastapi import FastAPI, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
+import os
 from pydantic import BaseModel, Field
 from nowcasting.pysteps_engine import run_steps_nowcast
 
@@ -8,6 +10,16 @@ app = FastAPI(
     version="0.1.0",
     description="Nowcasting probabiliste des précipitations radar sur le Maroc.",
 )
+
+allowed_origins = [origin.strip() for origin in os.getenv("NOWCAST_ALLOWED_ORIGINS", "http://localhost:5500,http://127.0.0.1:5500").split(",") if origin.strip()]
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=allowed_origins,
+    allow_credentials=False,
+    allow_methods=["GET", "POST"],
+    allow_headers=["Content-Type"],
+)
+
 
 class NowcastRequest(BaseModel):
     rain_rate_sequence: list[list[list[float]]]
