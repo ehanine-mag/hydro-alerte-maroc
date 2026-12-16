@@ -6,8 +6,23 @@ L'application actuellement présente dans le dépôt est une interface HTML/JS
 statique : le moteur Python doit tourner comme service backend séparé, pas dans
 le navigateur.
 
+## Déploiement Docker (recommandé)
+Depuis la racine du dépôt, avec Docker Desktop démarré :
+
+~~~bash
+docker compose -f docker-compose.nowcast.yml up --build -d
+docker compose -f docker-compose.nowcast.yml logs -f
+~~~
+
+Le service écoute uniquement sur `127.0.0.1:8000` par défaut. Vérification :
+`http://localhost:8000/api/nowcast/pysteps/health` et documentation interactive :
+`http://localhost:8000/docs`. Arrêt :
+`docker compose -f docker-compose.nowcast.yml down`.
+
+Pour une interface hébergée ailleurs, définir `NOWCAST_ALLOWED_ORIGINS` avec ses origines exactes ; ne pas utiliser le joker `*` en production.
+
 ## Installation locale
-Python 3.10–3.12 recommandé :
+Python 3.12 recommandé :
 
 ~~~bash
 python -m venv .venv
@@ -43,6 +58,14 @@ Paramètres API :
 
 Pour chaque échéance, la réponse contient la pluie moyenne de l'ensemble et la
 probabilité (en %) de dépasser le seuil, pixel par pixel.
+
+## Source de données radar : état et couverture
+
+Le moteur attend des grilles quantitatives de pluie en mm/h, pas une capture d'écran, une tuile de carte ou des réflectivités dBZ non converties. Le service ne télécharge pas encore automatiquement de données radar.
+
+EUMETNET OPERA met à disposition une API ouverte et des composites radar en ODIM HDF5 / GeoTIFF, avec des produits de réflectivité et de taux de pluie. Cette offre ne garantit pas une couverture radar complète du Maroc : il faut interroger les métadonnées géographiques et vérifier les pixels valides sur la zone cible avant d'activer une région. Les radars espagnols peuvent être pertinents près du nord du Maroc, mais ne doivent pas être extrapolés à l'ensemble du pays.
+
+Documentation officielle ORD : https://eumetnet.github.io/openradardata-documentation/2-ORD-API-discovering-and-accessing-data/ . Pour les zones non couvertes par un radar terrestre, prévoir un produit satellitaire de précipitation distinct, avec ses propres incertitudes et sa cadence réelle ; ne pas le présenter comme une observation radar.
 
 ## Limites à lever avant exploitation
 Ce commit installe le moteur, mais **ne connecte pas encore de flux radar**.
