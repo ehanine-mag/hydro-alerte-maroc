@@ -101,7 +101,8 @@ docker compose -f docker-compose.nowcast.yml up --build -d
 
 Vérifier ensuite :
 - `GET /api/nowcast/pysteps/health` : état du moteur ;
-- `POST /api/nowcast/hsaf/morocco` : ingestion H40B + nowcast 10 min.
+- `POST /api/nowcast/hsaf/morocco` : ingestion H40B + nowcast 10 min ;
+- ouvrir `pysteps-nowcast.html` depuis GitHub Pages ou servir le dépôt en local sur le port 5500, puis tester la connexion et lancer le calcul. Le bouton de nowcast affiche la pluie moyenne et les probabilités de dépassement sous forme de grilles matricielles ; ce premier écran n'est pas encore une couche géoréférencée sur la carte SIG.
 
 H-SAF demande une inscription pour le FTP des données récentes ; ce compte
 ne peut pas être créé ni accepté par le dépôt à la place de l'utilisateur.
