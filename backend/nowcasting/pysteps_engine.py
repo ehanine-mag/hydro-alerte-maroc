@@ -47,7 +47,7 @@ def run_steps_nowcast(
     n_leadtimes = lead_minutes // timestep_minutes
     forecast_db = nowcasts.get_method("steps")(
         rain_db[-3:, :, :], velocity, n_leadtimes, ensemble_members,
-        n_cascade_levels=6, R_thr=-10.0,
+        n_cascade_levels=6, precip_thr=-10.0,
         kmperpixel=float(km_per_pixel), timestep=int(timestep_minutes),
         decomp_method="fft", bandpass_filter_method="gaussian",
         noise_method="nonparametric", vel_pert_method="bps",
