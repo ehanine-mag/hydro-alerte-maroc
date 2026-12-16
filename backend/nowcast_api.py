@@ -108,6 +108,10 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
+app.state.latest_hsaf_nowcast = None
+app.state.last_hsaf_success_utc = None
+app.state.last_hsaf_error = "Service en attente de démarrage."
+
 allowed_origins = [
     origin.strip()
     for origin in os.getenv(
