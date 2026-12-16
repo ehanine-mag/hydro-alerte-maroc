@@ -2,7 +2,7 @@
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 import os
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from nowcasting.pysteps_engine import run_steps_nowcast
 
 app = FastAPI(
@@ -23,7 +23,14 @@ app.add_middleware(
 
 class NowcastRequest(BaseModel):
     rain_rate_sequence: list[list[list[float]]]
-    timestep_minutes: int = Field(default=5, ge=5, le=10)
+    timestep_minutes: int = Field(default=5)
+
+    @field_validator("timestep_minutes")
+    @classmethod
+    def validate_timestep(cls, value: int) -> int:
+        if value not in (5, 10, 15):
+            raise ValueError("timestep_minutes doit être 5, 10 ou 15")
+        return value
     lead_minutes: int = Field(default=60, ge=5, le=120)
     ensemble_members: int = Field(default=20, ge=5, le=30)
     km_per_pixel: float = Field(ge=0.1, le=20)
