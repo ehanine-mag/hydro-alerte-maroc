@@ -60,6 +60,7 @@ def create_nowcast(payload: NowcastRequest):
     except (ValueError, TypeError) as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except Exception as exc:
+        logger.exception("pySTEPS calculation failed")
         raise HTTPException(
             status_code=500,
             detail="Échec du calcul pySTEPS. Vérifier les logs du serveur.",
