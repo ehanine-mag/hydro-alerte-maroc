@@ -16,8 +16,8 @@ def run_steps_nowcast(
     seed: int = 42,
 ) -> dict[str, Any]:
     """Entrée: au moins 3 grilles successives de pluie en mm/h."""
-    if timestep_minutes not in (5, 10):
-        raise ValueError("Le pas temporel doit être de 5 ou 10 minutes.")
+    if timestep_minutes not in (5, 10, 15):
+        raise ValueError("Le pas temporel doit être de 5, 10 ou 15 minutes.")
     if lead_minutes < timestep_minutes or lead_minutes > 120 or lead_minutes % timestep_minutes:
         raise ValueError("L'échéance doit être un multiple du pas, entre 5 et 120 minutes.")
     if not 5 <= ensemble_members <= 30:
