@@ -2,7 +2,7 @@ name: pySTEPS backend checks
 
 on:
   push:
-    branches: [main, "feature/pysteps-nowcasting"]
+    branches: [main, "feature/pysteps-nowcasting", "feature/hsaf-auto-refresh"]
     paths:
       - "backend/**"
       - "docker-compose.nowcast.yml"

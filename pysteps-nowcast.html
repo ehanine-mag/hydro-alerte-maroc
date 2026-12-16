@@ -36,6 +36,47 @@ async function health(){try{const r=await fetch(api()+"/api/nowcast/pysteps/heal
 function colour(v,max,mode){const t=Math.max(0,Math.min(1,v/(max||1)));if(mode==="prob")return [Math.round(30+220*t),Math.round(70+100*(1-t)),Math.round(230-190*t),Math.round(35+210*t)];return [Math.round(25+230*t),Math.round(45+150*Math.min(1,t*1.7)),Math.round(110-90*t),Math.round(40+215*t)]}
 function draw(canvasId,data,mode){const canvas=$(canvasId),ctx=canvas.getContext("2d");if(!data||!data.length)return;const h=data.length,w=data[0].length;const tmp=document.createElement("canvas");tmp.width=w;tmp.height=h;const c=tmp.getContext("2d"),img=c.createImageData(w,h);let max=mode==="prob"?100:1;if(mode!=="prob"){for(let y=0;y<h;y++)for(let x=0;x<w;x++)max=Math.max(max,Number(data[y][x])||0)}let total=0,count=0;for(let y=0;y<h;y++)for(let x=0;x<w;x++){const v=Number(data[y][x])||0,idx=(y*w+x)*4,co=colour(v,max,mode);img.data[idx]=co[0];img.data[idx+1]=co[1];img.data[idx+2]=co[2];img.data[idx+3]=co[3];if(v>0){total+=v;count++}}c.putImageData(img,0,0);ctx.clearRect(0,0,canvas.width,canvas.height);ctx.imageSmoothingEnabled=false;ctx.drawImage(tmp,0,0,canvas.width,canvas.height);return {max,mean:count?total/count:0,rows:h,cols:w}}
 function render(){if(!forecast)return;const i=Number($("lead").value),s=forecast.steps[i];const a=draw("mean",s.ensemble_mean_mm_h,"rain");const b=draw("prob",s.probability_exceedance_pct,"prob");$("meanmax").textContent="+"+s.lead_minutes+" min · maximum "+a.max.toFixed(1)+" mm/h · grille "+a.rows+" × "+a.cols;$("probmax").textContent="+"+s.lead_minutes+" min · probabilité maximale "+b.max.toFixed(0)+" % · membres STEPS : "+forecast.ensemble_members}
-async function run(){$("run").disabled=true;$("run").textContent="Calcul en cours…";status("Téléchargement des derniers champs H-SAF, contrôle qualité et calcul STEPS…");try{const url=api()+"/api/nowcast/hsaf/morocco?lead_minutes=60&ensemble_members=20&exceedance_threshold_mm_h="+encodeURIComponent($("threshold").value);const r=await fetch(url,{method:"POST"});const j=await r.json();if(!r.ok)throw new Error(j.detail||("HTTP "+r.status));forecast=j;$("source").textContent=j.source?.provider||j.engine;$("timestamp").textContent=j.source?.frames?.slice(-1)[0]?.timestamp_utc||"—";$("coverage").textContent=((j.source?.valid_pixel_fraction||0)*100).toFixed(1)+" %";$("quality").textContent=j.source?.mean_quality_index==null?"—":j.source.mean_quality_index+"/100";$("lead").innerHTML="";j.steps.forEach((s,i)=>{const o=document.createElement("option");o.value=i;o.textContent="+"+s.lead_minutes+" min";$("lead").appendChild(o)});$("details").textContent=JSON.stringify({engine:j.engine,method:j.method,source:j.source,warning:j.warning},null,2);render();status("Nowcast calculé. Vérifier les avertissements et les indicateurs de qualité avant toute interprétation.",true)}catch(e){status("Échec du nowcast : "+e.message)}finally{$("run").disabled=false;$("run").textContent="Lancer le nowcast H-SAF"}}
+function applyForecast(j){
+ forecast=j;
+ $("source").textContent=j.source?.provider||j.engine;
+ $("timestamp").textContent=j.source?.frames?.slice(-1)[0]?.timestamp_utc||"—";
+ $("coverage").textContent=((j.source?.valid_pixel_fraction||0)*100).toFixed(1)+" %";
+ $("quality").textContent=j.source?.mean_quality_index==null?"—":j.source.mean_quality_index+"/100";
+ $("lead").innerHTML="";
+ j.steps.forEach((s,i)=>{const o=document.createElement("option");o.value=i;o.textContent="+"+s.lead_minutes+" min";$("lead").appendChild(o)});
+ $("details").textContent=JSON.stringify({generated_at_utc:j.generated_at_utc,engine:j.engine,method:j.method,source:j.source,warning:j.warning},null,2);
+ render();
+}
+async function run(){
+ $("run").disabled=true;$("run").textContent="Calcul en cours…";
+ status("Téléchargement des derniers champs H-SAF, contrôle qualité et calcul STEPS…");
+ try{
+  const url=api()+"/api/nowcast/hsaf/morocco?lead_minutes=60&ensemble_members=20&exceedance_threshold_mm_h="+encodeURIComponent($("threshold").value);
+  const r=await fetch(url,{method:"POST"});const j=await r.json();
+  if(!r.ok)throw new Error(j.detail||("HTTP "+r.status));
+  applyForecast(j);status("Nowcast calculé. Le serveur actualise ensuite automatiquement toutes les 10 minutes.",true);
+ }catch(e){status("Échec du nowcast : "+e.message)}
+ finally{$("run").disabled=false;$("run").textContent="Lancer le nowcast H-SAF"}
+}
+async function pollLatest(){
+ try{
+  const sr=await fetch(api()+"/api/nowcast/hsaf/status");if(!sr.ok)return;
+  const st=await sr.json();
+  if(st.has_cached_forecast){
+   const r=await fetch(api()+"/api/nowcast/hsaf/latest");if(!r.ok)return;
+   const j=await r.json();
+   if(!forecast||forecast.generated_at_utc!==j.generated_at_utc){
+    applyForecast(j);
+    status("Prévision actualisée automatiquement · "+j.generated_at_utc,true);
+   }
+  }else if(!st.credentials_configured){
+   status("API connectée. Il manque les identifiants H-SAF dans le fichier .env du serveur.");
+  }else{
+   status(st.last_error||"Le serveur attend le premier champ H-SAF.");
+  }
+ }catch(e){/* Le service peut être momentanément indisponible. */}
+}
+
 $("health").addEventListener("click",health);$("run").addEventListener("click",run);$("lead").addEventListener("change",render);
+health();pollLatest();setInterval(pollLatest,60000);
 </script></body></html>

@@ -79,8 +79,12 @@ L'adaptateur `backend/nowcasting/hsaf_h40b.py` :
 - transmet les champs de pluie en mm/h à pySTEPS.
 
 Le nouvel endpoint `POST /api/nowcast/hsaf/morocco` effectue cette chaîne puis
-retourne les prévisions STEPS. Le résultat est explicitement étiqueté comme
-nowcast expérimental basé sur précipitations satellitaires, pas radar.
+retourne les prévisions STEPS. Lorsque les identifiants sont configurés, le
+backend lance un calcul au démarrage puis relance automatiquement l'ingestion
+et le nowcast toutes les 10 minutes. Les résultats sont mis en cache en mémoire
+et exposés via `GET /api/nowcast/hsaf/latest` et `GET /api/nowcast/hsaf/status`.
+L'interface consulte le cache chaque minute. Le résultat est explicitement
+étiqueté comme nowcast expérimental basé sur précipitations satellitaires, pas radar.
 
 ### Activer l'accès H-SAF (une seule intervention nécessaire)
 
