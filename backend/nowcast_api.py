@@ -1,10 +1,13 @@
 """API FastAPI minimale exposant le moteur pySTEPS."""
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+import logging
 import os
 from pydantic import BaseModel, Field, field_validator
 from nowcasting.pysteps_engine import run_steps_nowcast
 from nowcasting.hsaf_h40b import fetch_latest_h40b_frames, HSAFUnavailable
+
+logger = logging.getLogger(__name__)
 
 app = FastAPI(
     title="MAROC NOWCAST HYDRO — pySTEPS API",
@@ -100,6 +103,7 @@ def create_hsaf_morocco_nowcast(
     except (ValueError, TypeError) as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except Exception as exc:
+        logger.exception("H-SAF/pySTEPS nowcast failed")
         raise HTTPException(
             status_code=500,
             detail="Échec du nowcast H-SAF/pySTEPS. Vérifier les logs du serveur.",
