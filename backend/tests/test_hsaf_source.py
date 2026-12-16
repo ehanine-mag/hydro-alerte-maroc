@@ -17,3 +17,11 @@ def test_hsaf_status_endpoint_is_available():
     payload = response.json()
     assert payload["scheduler"] == "10-minute refresh"
     assert "has_cached_forecast" in payload
+
+
+def test_latest_overlay_requires_cached_forecast():
+    from nowcast_api import app
+
+    app.state.latest_hsaf_nowcast = None
+    response = client.get("/api/nowcast/hsaf/latest.png")
+    assert response.status_code == 503
