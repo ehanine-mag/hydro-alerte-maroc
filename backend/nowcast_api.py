@@ -9,11 +9,13 @@ from datetime import datetime, timezone
 from typing import Any
 
 from fastapi import FastAPI, HTTPException
+from fastapi.responses import Response
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field, field_validator
 
 from nowcasting.hsaf_h40b import HSAFUnavailable, fetch_latest_h40b_frames
 from nowcasting.pysteps_engine import run_steps_nowcast
+from nowcasting.visualization import render_forecast_png
 
 logger = logging.getLogger(__name__)
 REFRESH_INTERVAL_SECONDS = 600  # H40B acquisition cycle: 10 minutes
@@ -209,3 +211,37 @@ def create_hsaf_morocco_nowcast(
             status_code=500,
             detail="Échec du nowcast H-SAF/pySTEPS. Vérifier les logs du serveur.",
         ) from exc
+
+
+@app.get("/api/nowcast/hsaf/latest.png")
+def latest_hsaf_overlay(
+    lead_minutes: int = 60,
+    field: str = "probability",
+):
+    """Return a WGS84 georeferenced PNG overlay from the cached H-SAF nowcast."""
+    cached = app.state.latest_hsaf_nowcast
+    if cached is None:
+        raise HTTPException(
+            status_code=503,
+            detail=app.state.last_hsaf_error or "Aucun nowcast H-SAF disponible.",
+        )
+    if field not in ("probability", "rain"):
+        raise HTTPException(status_code=422, detail="field doit être 'probability' ou 'rain'.")
+    step = next(
+        (item for item in cached["steps"] if item["lead_minutes"] == lead_minutes),
+        None,
+    )
+    if step is None:
+        raise HTTPException(status_code=404, detail="Échéance absente du dernier nowcast.")
+    key = "probability_exceedance_pct" if field == "probability" else "ensemble_mean_mm_h"
+    try:
+        png = render_forecast_png(
+            step[key], cached["source"], field_type=field
+        )
+    except (KeyError, ValueError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return Response(
+        content=png,
+        media_type="image/png",
+        headers={"Cache-Control": "no-store"},
+    )
