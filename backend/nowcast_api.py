@@ -4,6 +4,7 @@ from fastapi.middleware.cors import CORSMiddleware
 import os
 from pydantic import BaseModel, Field, field_validator
 from nowcasting.pysteps_engine import run_steps_nowcast
+from nowcasting.hsaf_h40b import fetch_latest_h40b_frames, HSAFUnavailable
 
 app = FastAPI(
     title="MAROC NOWCAST HYDRO — pySTEPS API",
@@ -59,4 +60,47 @@ def create_nowcast(payload: NowcastRequest):
         raise HTTPException(
             status_code=500,
             detail="Échec du calcul pySTEPS. Vérifier les logs du serveur.",
+        ) from exc
+
+
+@app.post("/api/nowcast/hsaf/morocco")
+def create_hsaf_morocco_nowcast(
+    lead_minutes: int = 60,
+    ensemble_members: int = 20,
+    exceedance_threshold_mm_h: float = 5.0,
+    seed: int = 42,
+):
+    """Fetch the latest 3 H-SAF H40B fields and compute a 10-minute STEPS nowcast."""
+    if lead_minutes < 10 or lead_minutes > 120 or lead_minutes % 10:
+        raise HTTPException(status_code=422, detail="lead_minutes doit être un multiple de 10, entre 10 et 120.")
+    if not 5 <= ensemble_members <= 30:
+        raise HTTPException(status_code=422, detail="ensemble_members doit être compris entre 5 et 30.")
+    try:
+        frames, source = fetch_latest_h40b_frames(frame_count=3)
+        result = run_steps_nowcast(
+            [frame.tolist() for frame in frames],
+            timestep_minutes=10,
+            lead_minutes=lead_minutes,
+            ensemble_members=ensemble_members,
+            km_per_pixel=source["pixel_size_km_local"],
+            exceedance_threshold_mm_h=exceedance_threshold_mm_h,
+            seed=seed,
+        )
+        result["source"] = source
+        result["operational_status"] = (
+            "experimental_satellite_precipitation_nowcast"
+        )
+        result["warning"] = (
+            "H40B est une estimation satellitaire de pluie, pas une observation radar. "
+            "La qualité et la disponibilité doivent être contrôlées avant toute décision opérationnelle."
+        )
+        return result
+    except HSAFUnavailable as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except (ValueError, TypeError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(
+            status_code=500,
+            detail="Échec du nowcast H-SAF/pySTEPS. Vérifier les logs du serveur.",
         ) from exc
