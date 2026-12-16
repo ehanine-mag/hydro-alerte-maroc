@@ -47,7 +47,7 @@ Documentation API : \`http://localhost:8000/docs\`
 Au moins 3 grilles radar successives, ordonnées de la plus ancienne à la plus
 récente. Chaque grille doit contenir des taux de pluie en **mm/h**, sur une
 grille cartésienne régulière, de même projection, emprise et résolution.
-Cadence : 5 ou 10 minutes.
+Cadence : 5, 10 ou 15 minutes. Le produit OPERA NIMBUS de taux de pluie est annoncé à 15 minutes ; utiliser cette cadence lorsqu'il est la source retenue, sans interpoler artificiellement des champs 5 minutes.
 
 Paramètres API :
 - \`timestep_minutes\` : 5 ou 10 ;
