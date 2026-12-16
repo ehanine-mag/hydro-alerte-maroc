@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>MAROC NOWCAST HYDRO — pySTEPS</title><script src="https://cdn.tailwindcss.com"></script>
+<title>MAROC NOWCAST HYDRO — pySTEPS</title><link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"><script src="https://cdn.tailwindcss.com"></script><script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <style>body{font-family:Inter,system-ui,sans-serif;background:#f1f5f9;color:#0f172a}canvas{image-rendering:pixelated;max-width:100%;height:auto;background:#0f172a;border-radius:10px}</style></head>
 <body class="min-h-screen">
 <header class="bg-slate-950 text-white px-5 py-5"><div class="max-w-6xl mx-auto flex flex-wrap items-center justify-between gap-3">
@@ -25,17 +25,50 @@
 <div class="bg-white rounded-xl border p-4"><h2 class="font-bold">Probabilité de dépasser le seuil</h2><p class="text-xs text-slate-500 mt-1">Probabilité issue des membres STEPS — %. Seuil modifiable avant calcul.</p>
 <div class="flex items-center gap-2 mt-3"><label class="text-sm">Seuil mm/h</label><input id="threshold" type="number" min="0.1" max="300" step="0.5" value="5" class="border rounded-lg p-1.5 text-sm w-24"></div>
 <canvas id="prob" width="640" height="420" class="mt-3 w-full"></canvas><p id="probmax" class="text-xs text-slate-500 mt-2">Aucune prévision chargée.</p></div></section>
+<section class="bg-white rounded-xl border p-4">
+<h2 class="font-bold text-lg">Prévision géoréférencée sur le Maroc</h2>
+<p class="text-xs text-slate-500 mt-1">Couche PNG reprojetée en WGS84 depuis la grille native H40B/pySTEPS.</p>
+<div class="flex flex-wrap items-center gap-3 mt-3">
+<label class="text-sm">Couche <select id="mapField" class="border rounded-lg p-1.5 ml-1"><option value="probability">Probabilité de dépassement</option><option value="rain">Pluie moyenne (mm/h)</option></select></label>
+<span class="text-xs text-slate-500">L'échéance suit le sélecteur ci-dessus.</span>
+</div>
+<div id="map" class="mt-3 rounded-lg border border-slate-300" style="height:560px"></div>
+</section>
 <section class="bg-amber-50 border border-amber-300 rounded-xl p-4 text-sm text-amber-950"><strong>Limites opérationnelles :</strong> H40B est une estimation satellitaire de précipitation, pas une observation radar. Le produit NRT peut être un premier jet et sa qualité varie selon les informations micro-ondes disponibles. Ce nowcast ne prédit pas directement les débits, les crues ou les zones inondées. Ne pas l'utiliser seul pour déclencher une alerte officielle.</section>
 <section class="bg-white border rounded-xl p-4"><h2 class="font-bold">Détails techniques</h2><pre id="details" class="mt-2 text-xs overflow-auto max-h-72 bg-slate-950 text-emerald-200 p-3 rounded-lg">Les métadonnées de la source apparaîtront ici.</pre></section>
 </main>
 <script>
-let forecast=null;const $=id=>document.getElementById(id);
+let forecast=null;let map=null;let mapOverlay=null;let mapOverlayUrl=null;const $=id=>document.getElementById(id);
 function api(){return $("api").value.trim().replace(/\/+$/,"")}
+function initMap(){
+ map=L.map("map").setView([31.8,-7.1],5);
+ L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",{maxZoom:18,attribution:"© OpenStreetMap contributors"}).addTo(map);
+}
+async function updateMapOverlay(){
+ if(!forecast||!map)return;
+ const step=forecast.steps[Number($("lead").value)];
+ if(!step)return;
+ try{
+  const field=$("mapField").value;
+  const url=api()+"/api/nowcast/hsaf/latest.png?lead_minutes="+step.lead_minutes+"&field="+field;
+  const response=await fetch(url);
+  if(!response.ok)throw new Error("HTTP "+response.status);
+  const blob=await response.blob();
+  const objectUrl=URL.createObjectURL(blob);
+  const b=forecast.source.bbox_wgs84;
+  const bounds=[[b[1],b[0]],[b[3],b[2]]];
+  if(mapOverlay)map.removeLayer(mapOverlay);
+  if(mapOverlayUrl)URL.revokeObjectURL(mapOverlayUrl);
+  mapOverlayUrl=objectUrl;
+  mapOverlay=L.imageOverlay(objectUrl,bounds,{opacity:0.72,interactive:false}).addTo(map);
+  map.fitBounds(bounds);
+ }catch(e){status("Prévision chargée, mais couche SIG indisponible : "+e.message)}
+}
 function status(msg,ok=false){$("status").textContent=msg;$("status").className="mt-3 rounded-lg p-3 text-sm "+(ok?"bg-emerald-50 text-emerald-800":"bg-slate-100 text-slate-700")}
 async function health(){try{const r=await fetch(api()+"/api/nowcast/pysteps/health");if(!r.ok)throw new Error("HTTP "+r.status);const j=await r.json();status("API connectée : "+j.engine,true)}catch(e){status("Connexion impossible : "+e.message+". Démarrer le service Docker sur le PC.")}}
 function colour(v,max,mode){const t=Math.max(0,Math.min(1,v/(max||1)));if(mode==="prob")return [Math.round(30+220*t),Math.round(70+100*(1-t)),Math.round(230-190*t),Math.round(35+210*t)];return [Math.round(25+230*t),Math.round(45+150*Math.min(1,t*1.7)),Math.round(110-90*t),Math.round(40+215*t)]}
 function draw(canvasId,data,mode){const canvas=$(canvasId),ctx=canvas.getContext("2d");if(!data||!data.length)return;const h=data.length,w=data[0].length;const tmp=document.createElement("canvas");tmp.width=w;tmp.height=h;const c=tmp.getContext("2d"),img=c.createImageData(w,h);let max=mode==="prob"?100:1;if(mode!=="prob"){for(let y=0;y<h;y++)for(let x=0;x<w;x++)max=Math.max(max,Number(data[y][x])||0)}let total=0,count=0;for(let y=0;y<h;y++)for(let x=0;x<w;x++){const v=Number(data[y][x])||0,idx=(y*w+x)*4,co=colour(v,max,mode);img.data[idx]=co[0];img.data[idx+1]=co[1];img.data[idx+2]=co[2];img.data[idx+3]=co[3];if(v>0){total+=v;count++}}c.putImageData(img,0,0);ctx.clearRect(0,0,canvas.width,canvas.height);ctx.imageSmoothingEnabled=false;ctx.drawImage(tmp,0,0,canvas.width,canvas.height);return {max,mean:count?total/count:0,rows:h,cols:w}}
-function render(){if(!forecast)return;const i=Number($("lead").value),s=forecast.steps[i];const a=draw("mean",s.ensemble_mean_mm_h,"rain");const b=draw("prob",s.probability_exceedance_pct,"prob");$("meanmax").textContent="+"+s.lead_minutes+" min · maximum "+a.max.toFixed(1)+" mm/h · grille "+a.rows+" × "+a.cols;$("probmax").textContent="+"+s.lead_minutes+" min · probabilité maximale "+b.max.toFixed(0)+" % · membres STEPS : "+forecast.ensemble_members}
+function render(){if(!forecast)return;const i=Number($("lead").value),s=forecast.steps[i];const a=draw("mean",s.ensemble_mean_mm_h,"rain");const b=draw("prob",s.probability_exceedance_pct,"prob");$("meanmax").textContent="+"+s.lead_minutes+" min · maximum "+a.max.toFixed(1)+" mm/h · grille "+a.rows+" × "+a.cols;$("probmax").textContent="+"+s.lead_minutes+" min · probabilité maximale "+b.max.toFixed(0)+" % · membres STEPS : "+forecast.ensemble_members;updateMapOverlay()}
 function applyForecast(j){
  forecast=j;
  $("source").textContent=j.source?.provider||j.engine;
@@ -77,6 +110,6 @@ async function pollLatest(){
  }catch(e){/* Le service peut être momentanément indisponible. */}
 }
 
-$("health").addEventListener("click",health);$("run").addEventListener("click",run);$("lead").addEventListener("change",render);
-health();pollLatest();setInterval(pollLatest,60000);
+$("health").addEventListener("click",health);$("run").addEventListener("click",run);$("lead").addEventListener("change",render);$("mapField").addEventListener("change",updateMapOverlay);
+initMap();health();pollLatest();setInterval(pollLatest,60000);
 </script></body></html>

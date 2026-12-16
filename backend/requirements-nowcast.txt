@@ -8,3 +8,4 @@ pydantic>=2.6
 netCDF4>=1.6
 pyproj>=3.6
 opencv-python-headless>=4.8
+Pillow>=10

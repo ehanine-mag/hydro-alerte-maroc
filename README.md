@@ -20,8 +20,9 @@ du Nord et doit être validé localement avant tout usage opérationnel.
 4. Renseigner \`HSAF_FTP_USER\` et \`HSAF_FTP_PASSWORD\` dans \`.env\`.
 5. Relancer \`START_MAROC_NOWCAST.bat\`.
 
-Le tableau pySTEPS s'ouvre dans le navigateur. L'API locale est sur le port
-8000 et l'interface locale sur le port 5500.
+Le tableau pySTEPS s'ouvre dans le navigateur avec une couche WGS84 géoréférencée
+sur la carte du Maroc. L'API locale est sur le port 8000 et l'interface locale
+sur le port 5500.
 
 ### API
 
