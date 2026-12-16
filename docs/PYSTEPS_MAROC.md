@@ -59,6 +59,60 @@ Paramètres API :
 Pour chaque échéance, la réponse contient la pluie moyenne de l'ensemble et la
 probabilité (en %) de dépasser le seuil, pixel par pixel.
 
+## Source de précipitation disponible pour le Maroc : H-SAF H40B
+
+Une voie concrète pour faire fonctionner un nowcast sur le Maroc est le produit
+satellitaire **EUMETSAT H-SAF H40B / P-IN-FCI**. Ce n'est pas du radar : c'est
+un taux de pluie estimé à partir de l'imagerie MTG FCI, soutenu par des
+observations micro-ondes. Le produit couvre l'Europe, le bassin méditerranéen,
+l'Afrique et l'Atlantique sud, sur une grille native de 5568 × 5568 pixels,
+avec un cycle de 10 minutes et une résolution d'environ 2 km au nadir.
+L'algorithme NRT peut être un premier jet, car certaines données micro-ondes
+peuvent arriver avec plusieurs heures de retard.
+
+L'adaptateur `backend/nowcasting/hsaf_h40b.py` :
+- se connecte au FTP officiel H-SAF ;
+- récupère les trois derniers champs H40B consécutifs à 10 minutes ;
+- décompresse et lit le NetCDF, applique le facteur d'échelle CF ;
+- découpe l'emprise du Maroc dans la projection géostationnaire ;
+- contrôle la fraction de pixels valides et lit l'indice qualité ;
+- transmet les champs de pluie en mm/h à pySTEPS.
+
+Le nouvel endpoint `POST /api/nowcast/hsaf/morocco` effectue cette chaîne puis
+retourne les prévisions STEPS. Le résultat est explicitement étiqueté comme
+nowcast expérimental basé sur précipitations satellitaires, pas radar.
+
+### Activer l'accès H-SAF (une seule intervention nécessaire)
+
+1. Créer un compte et demander l'accès au téléchargement H40B sur
+   https://hsaf.meteoam.it/ .
+2. Les fichiers des 60 derniers jours sont servis sur le FTP H-SAF avec un
+   identifiant et un mot de passe fournis après inscription.
+3. Copier `.env.example` vers `.env` à la racine du dépôt, puis renseigner
+   `HSAF_FTP_USER` et `HSAF_FTP_PASSWORD`. Ne jamais envoyer ces secrets à GitHub.
+4. Démarrer le service avec Docker Compose.
+
+Sous Windows PowerShell, si tu ne souhaites pas créer le fichier `.env` :
+```powershell
+$env:HSAF_FTP_USER="ton_identifiant"
+$env:HSAF_FTP_PASSWORD="ton_mot_de_passe"
+docker compose -f docker-compose.nowcast.yml up --build -d
+```
+
+Vérifier ensuite :
+- `GET /api/nowcast/pysteps/health` : état du moteur ;
+- `POST /api/nowcast/hsaf/morocco` : ingestion H40B + nowcast 10 min.
+
+H-SAF demande une inscription pour le FTP des données récentes ; ce compte
+ne peut pas être créé ni accepté par le dépôt à la place de l'utilisateur.
+Le produit H40B est gratuit sous réserve des conditions H-SAF et doit porter
+l'attribution « Copyright EUMETSAT ».
+
+Références officielles :
+- Manuel H40B : https://hsaf.meteoam.it/service/pdf/SAF_HSAF_PUM_H40B_1_3f.pdf
+- Portail H-SAF : https://hsaf.meteoam.it/
+- Guide EUMETNET OPERA : https://eumetnet.github.io/openradardata-documentation/
+
 ## Source de données radar : état et couverture
 
 Le moteur attend des grilles quantitatives de pluie en mm/h, pas une capture d'écran, une tuile de carte ou des réflectivités dBZ non converties. Le service ne télécharge pas encore automatiquement de données radar.
