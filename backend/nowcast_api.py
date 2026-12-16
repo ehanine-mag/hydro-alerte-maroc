@@ -1,0 +1,43 @@
+"""API FastAPI minimale exposant le moteur pySTEPS."""
+from fastapi import FastAPI, HTTPException
+from pydantic import BaseModel, Field
+from nowcasting.pysteps_engine import run_steps_nowcast
+
+app = FastAPI(
+    title="MAROC NOWCAST HYDRO — pySTEPS API",
+    version="0.1.0",
+    description="Nowcasting probabiliste des précipitations radar sur le Maroc.",
+)
+
+class NowcastRequest(BaseModel):
+    rain_rate_sequence: list[list[list[float]]]
+    timestep_minutes: int = Field(default=5, ge=5, le=10)
+    lead_minutes: int = Field(default=60, ge=5, le=120)
+    ensemble_members: int = Field(default=20, ge=5, le=30)
+    km_per_pixel: float = Field(ge=0.1, le=20)
+    exceedance_threshold_mm_h: float = Field(default=5.0, ge=0.1, le=300)
+    seed: int = Field(default=42, ge=0, le=2147483647)
+
+@app.get("/api/nowcast/pysteps/health")
+def health():
+    return {"status": "ready", "engine": "pySTEPS STEPS"}
+
+@app.post("/api/nowcast/pysteps")
+def create_nowcast(payload: NowcastRequest):
+    try:
+        return run_steps_nowcast(
+            payload.rain_rate_sequence,
+            timestep_minutes=payload.timestep_minutes,
+            lead_minutes=payload.lead_minutes,
+            ensemble_members=payload.ensemble_members,
+            km_per_pixel=payload.km_per_pixel,
+            exceedance_threshold_mm_h=payload.exceedance_threshold_mm_h,
+            seed=payload.seed,
+        )
+    except (ValueError, TypeError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(
+            status_code=500,
+            detail="Échec du calcul pySTEPS. Vérifier les logs du serveur.",
+        ) from exc
